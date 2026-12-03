@@ -50,6 +50,7 @@ import {
 import type { Network } from './addressing';
 import { withLeases } from './dhcp';
 import { broadcastReach } from './l2';
+import { withOwnMemo } from './memo';
 
 /** One evaluated segment of a flow (e.g. the SMTP submit leg of an email) */
 export interface FlowLeg {
@@ -613,7 +614,17 @@ export function planAndEvaluateFlow(
   if (sourceId === targetId && model !== 'ping') {
     return flowError('source and target are the same device');
   }
+  // (one question: what its legs share is worked out once)
+  return withOwnMemo(() => evaluateFlow(model, sourceId, targetId, topo, options));
+}
 
+function evaluateFlow(
+  model: FlowModelType,
+  sourceId: string,
+  targetId: string,
+  topo: Topology,
+  options?: { emailMode?: EmailMode; targetIp?: string }
+): FlowResult {
   switch (model) {
     case 'ping':
       return planRoundTrip(sourceId, targetId, topo, 'ping', 'request', 'reply', options?.targetIp);

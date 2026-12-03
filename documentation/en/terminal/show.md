@@ -409,7 +409,8 @@ FAILURES (2)
 On the rest of the network
   Ping between the 5 end devices: 20 exchanges that work without the failures.
   16 stop
-  4 do not change
+  2 take another path
+  2 do not change
 pixelcake> repair all
 everything is working again
 pixelcake> show failures

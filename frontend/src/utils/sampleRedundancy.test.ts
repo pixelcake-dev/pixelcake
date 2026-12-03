@@ -10,12 +10,14 @@ import { isValidIP, isValidMAC } from './ipHelpers';
 import {
   assessImpact,
   boundInterface,
+  endName,
   formatNetwork,
   isVlanAware,
   normalizeBindings,
   planAndEvaluateFlow,
   routingTable,
   sanitizeBindings,
+  spanningTree,
   withFailures,
 } from '@/engine';
 import type { Failures, FlowResult, ImpactedFlow } from '@/engine';
@@ -40,6 +42,11 @@ const broken = (devices: string[] = [], connections: string[] = []): Failures =>
 function ask(from: string, to: string, failures?: Failures): FlowResult {
   return planAndEvaluateFlow('ping', device(from).id, device(to).id, withFailures(sample, failures));
 }
+
+/** What is said when the failures open the cable between the two floors */
+const OPENED =
+  'port 7 on SW-Piano-2 was blocked by spanning tree and is now open: ' +
+  'on a real network this takes less than a second with RSTP, 30 to 50 seconds with classic STP';
 
 /** The devices of the first leg, by label */
 const way = (result: FlowResult) => result.legs[0].trace.hops.map(h => h.label).join(' > ');
@@ -157,6 +164,31 @@ describe('createRedundancySample — with everything working', () => {
   it('a PC of the main site reaches the file server by the short side of the ring', () => {
     expect(way(ask('PC-Sede-1', 'Srv-File'))).toBe('PC-Sede-1 > SW-Piano-1 > SW-Core > Srv-File');
   });
+
+  it('spanning tree opens the ring between the two floors, on the side of the second', () => {
+    const tree = spanningTree(sample);
+    expect(tree.storms).toEqual([]);
+    // the one tree of the ring, and SW-Filiale beyond the routers on its own
+    const rootOf = (label: string) => tree.switches.get(device(label).id)!.root.label;
+    expect(['SW-Core', 'SW-Piano-1', 'SW-Piano-2'].map(rootOf)).toEqual(['SW-Core', 'SW-Core', 'SW-Core']);
+    expect(rootOf('SW-Filiale')).toBe('SW-Filiale');
+    // the two floors cost the same: of the two ends of their cable, the one
+    // of the switch that comes first stays open
+    const blocked = [...tree.blocked].flatMap(([id, ends]) =>
+      [...ends].map(end => {
+        const connection = sample.connections.find(c => c.id === id)!;
+        return endName(sample, connection, end);
+      })
+    );
+    expect(blocked).toEqual(['port 7 on SW-Piano-2']);
+  });
+
+  it('the two floors see each other through the core: the cable between them is the one held back', () => {
+    const result = ask('PC-Sede-1', 'PC-Sede-2');
+    expect(way(result)).toBe('PC-Sede-1 > SW-Piano-1 > SW-Core > SW-Piano-2 > PC-Sede-2');
+    expect(result.animationLinks).not.toContain('link-piano-1-piano-2');
+    expect(way(ask('PC-Sede-2', 'PC-Sede-1'))).toBe('PC-Sede-2 > SW-Piano-2 > SW-Core > SW-Piano-1 > PC-Sede-1');
+  });
 });
 
 describe('createRedundancySample — what happens if this breaks', () => {
@@ -202,10 +234,12 @@ describe('createRedundancySample — what happens if this breaks', () => {
     const result = ask('PC-Sede-1', 'Srv-File', failures);
     expect(result.verdict).toBe('success');
     expect(way(result)).toBe('PC-Sede-1 > SW-Piano-1 > SW-Piano-2 > SW-Core > Srv-File');
+    expect(result.notes).toEqual([`request: ${OPENED}`, `reply: ${OPENED}`]);
 
     const report = assessImpact(sample, failures, { flow: 'ping' });
     expect(report.broken).toEqual([]);
-    // everything PC-Sede-1 exchanges with what is beyond SW-Core
+    // everything PC-Sede-1 exchanges with what is beyond SW-Core, and with the
+    // other floor: it went through SW-Core, and now crosses the cable between the two
     expect(pairs(report.rerouted)).toEqual(
       [
         'PC-Sede-1 > Srv-File',
@@ -214,23 +248,36 @@ describe('createRedundancySample — what happens if this breaks', () => {
         'PC-Filiale-1 > PC-Sede-1',
         'PC-Sede-1 > PC-Filiale-2',
         'PC-Filiale-2 > PC-Sede-1',
+        'PC-Sede-1 > PC-Sede-2',
+        'PC-Sede-2 > PC-Sede-1',
       ].sort()
     );
+  });
+
+  it('the cable between the two floors: no one notices, spanning tree kept it out of use', () => {
+    const failures = broken([], ['link-piano-1-piano-2']);
+    const report = assessImpact(sample, failures, { flow: 'ping' });
+    expect(report.broken).toEqual([]);
+    expect(report.rerouted).toEqual([]);
+    expect(report.unchanged).toBe(20);
+    expect(ask('PC-Sede-1', 'PC-Sede-2', failures)).toEqual(ask('PC-Sede-1', 'PC-Sede-2'));
   });
 
   it('the core switch has no second way: only the two floors still see each other', () => {
     const failures = broken(['SW-Core']);
     expect(ask('PC-Sede-1', 'Srv-File', failures).failureReason).toBe('request: SW-Core is down');
-    // the two floors are joined directly: they never went through the core
-    expect(ask('PC-Sede-1', 'PC-Sede-2', failures)).toEqual(ask('PC-Sede-1', 'PC-Sede-2'));
-    expect(way(ask('PC-Sede-1', 'PC-Sede-2', failures))).toBe('PC-Sede-1 > SW-Piano-1 > SW-Piano-2 > PC-Sede-2');
+    // the two floors are joined directly: the cable held back until now opens
+    const floors = ask('PC-Sede-1', 'PC-Sede-2', failures);
+    expect(way(floors)).toBe('PC-Sede-1 > SW-Piano-1 > SW-Piano-2 > PC-Sede-2');
+    expect(floors.notes).toEqual([`request: ${OPENED}`, `reply: ${OPENED}`]);
 
     const report = assessImpact(sample, failures, { flow: 'ping' });
     // the file server with the 4 others, the 2 PCs of the site with the 2 of the branch
     expect(report.broken).toHaveLength(16);
-    expect(report.rerouted).toEqual([]);
-    // the two floors between them, the two PCs of the branch between them
-    expect(report.unchanged).toBe(4);
+    // the two floors between them, over their own cable
+    expect(pairs(report.rerouted)).toEqual(['PC-Sede-1 > PC-Sede-2', 'PC-Sede-2 > PC-Sede-1']);
+    // the two PCs of the branch between them
+    expect(report.unchanged).toBe(2);
     expect(pairs(report.broken)).not.toContain('PC-Sede-1 > PC-Sede-2');
     expect(pairs(report.broken)).not.toContain('PC-Filiale-1 > PC-Filiale-2');
   });

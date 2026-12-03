@@ -11,7 +11,11 @@
  * routing tables, distances, addresses). They were taken again when the
  * recipient of a mail began to fetch it from its server, and cloud mail to
  * reach a provider beyond an Internet symbol with no address: only the
- * answers for email changed.
+ * answers for email changed. Those of the two sites were taken again when
+ * the engine began to follow spanning tree: its ring of switches is the one
+ * loop of the samples, and the two PCs of the floors, which went over the
+ * cable between their switches, now go through SW-Core (6 answers of the 80,
+ * ping, web and download both ways; as many arrive as before).
  */
 
 import { describe, it, expect, beforeAll } from 'vitest';
@@ -76,8 +80,8 @@ const CASES: Case[] = [
   ['the company, its core router down', createCompanySample, () => down('router-core'), { questions: 528, arrive: 109, digest: 'c31a3436' }],
   ['the small office', createSampleTopology, nothing, { questions: 48, arrive: 48, digest: 'dbfe5a7a' }],
   ['the site', createPerimeterSample, nothing, { questions: 80, arrive: 61, digest: '79e14084' }],
-  ['the two sites', createRedundancySample, nothing, { questions: 80, arrive: 60, digest: '1a8cb81b' }],
-  ['the two sites, the main line cut', createRedundancySample, () => cut('link-principale'), { questions: 80, arrive: 60, digest: '70b8e005' }],
+  ['the two sites', createRedundancySample, nothing, { questions: 80, arrive: 60, digest: '55e3b967' }],
+  ['the two sites, the main line cut', createRedundancySample, () => cut('link-principale'), { questions: 80, arrive: 60, digest: '6c2092f1' }],
   ['the multinational', createMultinationalSample, nothing, { questions: 69168, arrive: 56925, digest: '81531da9' }],
   ['the multinational, the main line of Roma cut', createMultinationalSample, romeMainLine, { questions: 69168, arrive: 56925, digest: '14998155' }],
 ];

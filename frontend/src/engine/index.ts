@@ -44,6 +44,18 @@ export type { Network, L3Interface, RouteEntry, RouteKind } from './addressing';
 export { DEFAULT_VLAN, isVlanAware, portVlanMode, describePortVlan } from './vlan';
 export type { PortVlanMode } from './vlan';
 
+export {
+  spanningTree,
+  runsSpanningTree,
+  isEndBlocked,
+  stpPortAt,
+  endName,
+  openedEnds,
+  stormAt,
+  stormReason,
+} from './stp';
+export type { CableEnd, SpanningTree, StormHit, StpPort, StpRole, StpStorm, StpSwitch } from './stp';
+
 export { evaluateFirewall, filtersTraffic, describeRule, isValidRuleEndpoint } from './firewall';
 export type { Packet, FirewallVerdict } from './firewall';
 

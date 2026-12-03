@@ -8,8 +8,10 @@
  * length of one piece of work:
  *
  *  - it is in force only inside `withMemo`, around the work: outside it
- *    nothing is kept, and every question reads the drawing as it is at that
- *    moment, as before;
+ *    nothing is kept from one question to the next, and every question reads
+ *    the drawing as it is at that moment. (Inside one question, which no
+ *    drawing changes under, what its steps share is worked out once: see
+ *    `withOwnMemo`);
  *  - what it keeps is keyed on the very objects it was worked out from (the
  *    list of devices, the list of cables, the failures of a topology, a
  *    device): a topology with other cables or other failures, or a device
@@ -55,6 +57,14 @@ export function withMemo<T>(memo: EngineMemo, work: () => T): T {
   } finally {
     inForce = before;
   }
+}
+
+/**
+ * `work`, one question that reads one drawing: with the memo in force, or
+ * with one of its own that ends with it
+ */
+export function withOwnMemo<T>(work: () => T): T {
+  return inForce ? work() : withMemo(createMemo(), work);
 }
 
 /** A kind of value kept, named for what it is (the name is for reading only) */

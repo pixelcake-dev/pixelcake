@@ -226,12 +226,17 @@ function answersOf(sample: SampleNetwork): string[] {
  * again when the recipient of a mail began to fetch it from its server, and
  * cloud mail to reach a provider beyond an Internet symbol with no address:
  * how many questions, how many arrive, and the digest of all the answers.
+ * That of the two sites was taken again when the engine began to follow
+ * spanning tree: the ring of its switches is open between the two floors, and
+ * what went over that cable (the 4 devices on the floors, one floor to the
+ * other: 16 answers of the 396, ping and web) goes through SW-Core. As many
+ * arrive as before.
  */
 const BEFORE: Record<string, { questions: number; arrive: number; digest: string }> = {
   'the company': { questions: 1140, arrive: 579, digest: '2dea9311' },
   'the small office': { questions: 126, arrive: 126, digest: 'd9491f0b' },
   'the site': { questions: 270, arrive: 156, digest: 'a517e1b3' },
-  'the two sites': { questions: 396, arrive: 256, digest: '9a345a59' },
+  'the two sites': { questions: 396, arrive: 256, digest: '836dc779' },
 };
 
 describe.each(SAMPLES)('what the engine answers on %s', (name, create) => {

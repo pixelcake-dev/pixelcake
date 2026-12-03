@@ -331,6 +331,21 @@ Modules:
 - `vlan.ts` — how a switch port treats frames (`portVlanMode`: access or
   trunk). A switch is VLAN-aware once one of its ports has a VLAN; the others
   are then access ports in VLAN 1.
+- `frames.ts` — a frame on the cables: the VLAN and the tag it leaves a device
+  with (`leave`) and what a bridge makes of it when it comes in
+  (`enterBridge`). `l2.ts` and `storms.ts` both follow these.
+- `stp.ts` — spanning tree (`spanningTree`): which end of which cable is
+  blocked, one tree for all the VLANs, worked out as RSTP does once it has
+  settled. Switches take part unless it is off on them (`runsSpanningTree`);
+  any other bridge (a switch with it off, an access point, a hub, a device
+  built with ports) floods the messages, so what it joins is one shared
+  segment; routers, firewalls and end devices end a segment. The failures are
+  part of the drawing it reads; `openedEnds` says which ends they opened. Kept
+  by `memo.ts`, as the cables of a device are.
+- `storms.ts` — the loops spanning tree does not break because it is off on a
+  switch of theirs and nobody else blocks them: in which VLANs a broadcast
+  really goes round them, and every bridge it gets to from there. A frame
+  that enters such a bridge in such a VLAN is dropped.
 - `l2.ts` — the delivery step: a breadth-first search, in connection order,
   for the device that answers for an address, crossing bridges VLAN by VLAN,
   routers and firewalls without interface addresses (transparent; a firewall
@@ -339,10 +354,15 @@ Modules:
   refuses a packet with a private source or destination (`privateDestination`
   is the same refusal for what leaves the symbol, applied by `trace.ts`). The
   symbol a packet is for takes it for an address beyond it that nobody in the
-  drawing has (the mailbox of a cloud provider). The shortest path
-  that works is the one taken. When
+  drawing has (the mailbox of a cloud provider). A blocked end neither sends
+  nor receives, so between switches the way is the one the tree leaves; where
+  there is a choice (two routers, two firewalls) the shortest path that works
+  is the one taken. When
   nobody answers, `explain` picks the most useful reason: what happened on the
-  cables of the way to the device that should have answered.
+  cables of the way to the device that should have answered. A blocked end is
+  no such thing: it is the reason only when the frame would get through
+  without the blocks (a VLAN cut off), and a storm when it would without it
+  (`heldBack`).
 - `conflicts.ts` — addresses in conflict (`addressConflicts`, `conflictOf`):
   an address written by hand on two devices that can meet. A public address
   meets everywhere; a private one does not across the Internet symbols (all
@@ -416,13 +436,16 @@ Modules:
   a time (`utils/impactMemo.ts`).
 - `memo.ts` — what does not change from one pair to the next (the cables of
   each device, the devices by id, the routing table of a device, the hop
-  distances from a device, the dead interfaces under a set of failures) is
+  distances from a device, the dead interfaces under a set of failures, the
+  spanning tree and the ends the failures opened) is
   worked out once for a whole set of questions, inside `withMemo(memo, work)`.
   A table is keyed by the very objects it was made from: the list of devices,
   the list of connections, the failures, the device. The stores never change
   those in place, so a drawing that changed, or another set of failures, finds
-  nothing it could take for its own. Outside `withMemo` nothing is kept: a
-  single question always reads the drawing as it is. `memo.test.ts` holds a
+  nothing it could take for its own. Outside `withMemo` nothing is kept from
+  one question to the next: a single question always reads the drawing as it
+  is (`withOwnMemo` keeps the tables for that question alone, so the tree of
+  the switches is not worked out again at every step of it). `memo.test.ts` holds a
   test for each way a table could go stale (an address edited, a cable added
   or cut, a port disabled, a rule added, a failure added and taken away), and
   `everyAnswer.test.ts` pins a digest of every answer of the samples (every
