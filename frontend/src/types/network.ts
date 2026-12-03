@@ -161,12 +161,18 @@ export interface NetworkDevice {
   position: { x: number; y: number };
   // Network Advanced Config
   vlan?: number[]; // VLAN IDs (es. [10, 20, 30])
+  // Spanning tree of a switch (see engine/stp). Absent, or without
+  // `enabled: false`: the switch takes part, as it comes from the factory.
+  // Only an explicit `enabled: false` turns it off, and the priority is kept
   stp?: {
     enabled: boolean;
     mode?: 'STP' | 'RSTP' | 'PVST+' | 'MST';
     priority?: number; // Bridge priority (0-61440, step 4096, default 32768)
   };
   // Port Management (Switch, Router, Firewall)
+  // MAC address of a switch: its identity in the spanning tree, where the
+  // lowest wins between equal priorities (see utils/switchMac)
+  mac?: string;
   portCount?: number; // Total number of ports (5, 8, 16, 24, 48)
   ports?: Port[]; // Per-port configuration
   // Network Interface Cards (PC, Server, Database, Cloud, etc.)
@@ -233,7 +239,8 @@ export interface NetworkConnection {
   medium?: LinkMedium;
   lengthM?: number; // Length of the cable, in metres: 5 µs of propagation per km
   delayMs?: number; // One-way delay written by hand, in ms: medium and length then do not count
-  // STP Port Configuration
+  // Written by older versions and kept in the files: read by nothing. The
+  // state of a port is worked out by the spanning tree (see engine/stp)
   stpPortState?: 'forwarding' | 'blocking' | 'disabled' | 'learning';
   stpPortPriority?: number; // Port priority (0-240, step 16)
 }
