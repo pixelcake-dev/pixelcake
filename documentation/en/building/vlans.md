@@ -140,5 +140,5 @@ Every command, with its options and more examples, is in [Interfaces and VLANs](
 > [!LIMITS]
 > - Routing between VLANs needs a port of a router, or of a firewall, in each VLAN. Sub-interfaces on one port (a "router on a stick") are not modelled.
 > - The untagged traffic of a trunk is always VLAN 1: there is no native VLAN to choose.
-> - Spanning tree is not simulated: a drawing with redundant cables between switches is walked without loops, but no port is blocked.
+> - [Spanning tree](spanning-tree.md) is one tree for all the VLANs: a VLAN carried only by a cable that is blocked is cut off, and the answer says so.
 > - There is no MAC learning, no VTP or GVRP, no voice VLAN, no private VLAN and no double tagging.

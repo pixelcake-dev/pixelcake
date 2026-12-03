@@ -42,7 +42,7 @@ Trace complete: destination reached.
 
 Ogni riga è un dispositivo attraversato dal pacchetto: `○` passato oltre, `●` consegnato, `✗` scartato. Dopo il trattino c'è ciò che il dispositivo ha fatto. PC-1 ha deciso che Web-01 è fuori dalla sua rete e ha mandato il pacchetto al gateway; la consegna ha attraversato SW-Office; Router-1 ha deciso che 192.168.20.0/24 sta sulla sua porta 2; la consegna ha attraversato SW-Servers e ha raggiunto Web-01.
 
-La strada non si sceglie con una metrica. Al livello 3 è la tabella di instradamento a dire quale indirizzo viene dopo; al livello 2 il motore prende la catena di cavi più corta che funziona, come si spiega [più avanti](#layer-2). La velocità dei cavi e le etichette dei cavi non contano.
+Al livello 3 è la tabella di instradamento a dire quale indirizzo viene dopo, e tra due rotte non sceglie nessuna metrica. Al livello 2 il motore prende la catena di cavi più corta che funziona; dove gli switch sono chiusi ad anello è lo [spanning tree](../building/spanning-tree.md) a lasciarne una, come si spiega [più avanti](#layer-2). La velocità di una porta conta solo lì, per il costo della strada verso la radice; le etichette dei cavi non contano.
 
 ## Al livello 3 {#layer-3}
 
@@ -127,7 +127,7 @@ Per il web c'è un inoltro e per il ping no: lo stesso server si raggiunge con u
 
 ## Al livello 2 {#layer-2}
 
-La consegna cerca il dispositivo che risponde per l'indirizzo successivo sulla rete del mittente. Parte lungo i cavi e li percorre in ampiezza, nell'ordine in cui i cavi sono stati disegnati, così che **si prende la catena di cavi più corta che funziona**. A parità di lunghezza si prende quella trovata per prima. Una porta spenta, un cavo tagliato o una VLAN che non passa vengono aggirati quando il disegno offre un'altra strada. Lo spanning tree non è simulato: un disegno con un anello di switch viene percorso senza girare in tondo, e nessuna porta viene bloccata.
+La consegna cerca il dispositivo che risponde per l'indirizzo successivo sulla rete del mittente. Parte lungo i cavi e li percorre in ampiezza, nell'ordine in cui i cavi sono stati disegnati, così che **si prende la catena di cavi più corta che funziona**. A parità di lunghezza si prende quella trovata per prima. Una porta spenta, un cavo tagliato o una VLAN che non passa vengono aggirati quando il disegno offre un'altra strada. Tra switch chiusi ad anello la catena da prendere è una sola: lo [spanning tree](../building/spanning-tree.md) blocca le porte che chiuderebbero l'anello, e un cavo bloccato a una delle due estremità non porta nulla. L'albero è quello del disegno così com'è, guasti compresi: con un cavo dell'anello tagliato, la porta bloccata è aperta. Dove lo spanning tree è spento su tutti gli switch di un anello non c'è niente che lo apra: è una [tempesta di broadcast](../building/spanning-tree.md#storm), e ogni trama nelle sue VLAN viene scartata.
 
 A ogni cavo il motore controlla, in quest'ordine:
 
@@ -140,7 +140,7 @@ A ogni cavo il motore controlla, in quest'ordine:
 
 L'estremità di un cavo è assegnata a una porta o a una scheda di rete del suo dispositivo ([le due estremità](../building/cables.md#ends)). Le regole che appartengono a una porta, come il suo stato, la sua VLAN e la sua zona, si applicano solo quando questo è noto. Un'estremità non assegnata viene accettata, e la risposta porta una nota: `link A–B has no port binding…: per-port rules skipped`. Su un firewall con regole la zona di quell'estremità non è nota, quindi lì ciò che nessuna regola permette viene bloccato (il punto 2 del [firewall](#firewall)).
 
-Quando nessuno risponde per l'indirizzo, il motivo è la prima cosa che ha fermato il pacchetto sulla catena di cavi più corta verso il dispositivo che avrebbe dovuto rispondere. Ciò che l'ha fermato su un ramo laterale non dice nulla sulla strada fin lì. Quando non l'ha fermato nulla, il motivo è ciò che non va nella rete: il dispositivo è su un'altra rete e in mezzo non c'è un router (`no router between subnets 192.168.10.0 and 192.168.20.0 — L2 devices cannot route`), oppure un dispositivo finale sta in mezzo (`PC-2 is an end device: it does not forward traffic for others`), oppure un router sta tra due dispositivi indirizzati nella stessa rete (`… a router does not pass traffic within one network`), oppure nessuno ha quell'indirizzo.
+Quando nessuno risponde per l'indirizzo, il motore guarda prima se la colpa è dello spanning tree o di una tempesta: rifà la ricerca come se non ci fossero, e se così il pacchetto passa, il motivo sono loro (`VLAN 20 does not get through: port 7 on SW-2, on the only way that carries it, is blocked by spanning tree`). Altrimenti una porta bloccata non è mai il motivo. Se la colpa non è loro, il motivo è la prima cosa che ha fermato il pacchetto sulla catena di cavi più corta verso il dispositivo che avrebbe dovuto rispondere. Ciò che l'ha fermato su un ramo laterale non dice nulla sulla strada fin lì. Quando non l'ha fermato nulla, il motivo è ciò che non va nella rete: il dispositivo è su un'altra rete e in mezzo non c'è un router (`no router between subnets 192.168.10.0 and 192.168.20.0 — L2 devices cannot route`), oppure un dispositivo finale sta in mezzo (`PC-2 is an end device: it does not forward traffic for others`), oppure un router sta tra due dispositivi indirizzati nella stessa rete (`… a router does not pass traffic within one network`), oppure nessuno ha quell'indirizzo.
 
 ## Chi inoltra che cosa {#who-forwards}
 
@@ -306,6 +306,8 @@ I motivi sono scritti in inglese, in entrambe le lingue dell'interfaccia, e nomi
 | `firewall FW-Edge: no rule allows it, and the zone policy cannot decide: …` | un firewall ha delle regole, nessuna permette il pacchetto, e la zona di un lato non è nota: la fine dice quale |
 | `address conflict: 192.168.20.10 is on both Web-01 and Mail-01, …` | due dispositivi hanno l'indirizzo a cui va la domanda, o da cui parte |
 | `Internet does not carry private addresses: …` | un indirizzo privato è arrivato al simbolo Internet, o doveva uscirne |
+| `VLAN 20 does not get through: port 7 on SW-2, …, is blocked by spanning tree` | l'unico cavo che porta la VLAN è quello che lo spanning tree blocca |
+| `loop without spanning tree: broadcast storm in VLAN 10 on SW-1, SW-2, SW-3` | lo spanning tree è spento su tutti gli switch di un anello |
 | `SW-Core is down`, `link R-HQ–R-Branch is down` | un guasto simulato |
 | `PC-2 is an end device: it does not forward traffic for others` | l'unica strada passa da un dispositivo finale |
 | `Laptop-1 has no address: no DHCP server answers on its network` | una scheda in DHCP non ha ricevuto un indirizzo |
@@ -316,6 +318,7 @@ Ciò che il motore non può verificare **non passa mai in silenzio come un succe
 - `Router-1 has no interface addresses: gateway and routing not verified`: le porte del router non hanno indirizzo, quindi si assume che faccia passare il pacchetto.
 - `Internet is not simulated: traffic assumed to pass`: il simbolo Internet è un segnaposto. `203.0.113.1 is not in the drawing: Internet assumed to take the traffic` dice che un gateway appartiene al mondo esterno.
 - `link A–B has no port binding…: per-port rules skipped`: un'estremità di un cavo non è assegnata a nessuna porta o scheda.
+- `port 7 on SW-Piano-2 was blocked by spanning tree and is now open: …`: un guasto simulato ha aperto una porta che il pacchetto attraversa, e una rete vera ci mette il suo tempo.
 - `firewall FW-1 has no zone binding: allowed` (un firewall senza regole attive), oppure una regola che `names a zone and the link is not attached to a port: skipped`, o che `names a zone and port 4 is in no zone: skipped`.
 - `firewall FW-1: allowed by rule 1 (…)`, `router R-1: denied by rule 1 (…)`, `NAT: source … → …`, e la riga su una rotta che non si può usare e su quella usata al suo posto, che dicono che cosa ha fatto il dispositivo e sono lì per essere lette.
 
@@ -324,7 +327,7 @@ Il terminale stampa le note sotto la risposta. Il pannello della simulazione mos
 ## Che cosa non è simulato {#not-simulated}
 
 > [!LIMITS]
-> - **Non è un simulatore di pacchetti.** Non ci sono ARP, tabelle MAC, spanning tree, instradamento dinamico (RIP, OSPF, BGP) né ridondanza del gateway: un host ha un gateway per ogni scheda di rete. Le rotte sono quelle scritte.
+> - **Non è un simulatore di pacchetti.** Non ci sono ARP, tabelle MAC, instradamento dinamico (RIP, OSPF, BGP) né ridondanza del gateway: un host ha un gateway per ogni scheda di rete. Le rotte sono quelle scritte.
 > - **Si guarda solo la linea.** Una rotta viene ritirata quando la porta da cui esce è spenta, o quando la sua linea non porta nulla: i cavi sono tagliati, i dispositivi all'altro capo sono spenti, o lì le interfacce sono spente. Un prossimo salto che si spegne dietro uno switch non si vede, come con una rotta statica su un apparato vero, e il pacchetto si perde lì.
 > - **Il tempo è calcolato, non misurato.** Il tempo che stampa `ping` è una somma di valori tipici: il mezzo e la lunghezza di ogni cavo, ogni dispositivo attraversato, le due estremità ([il tempo di un ping](#time)). Non ci sono la banda (la "Banda" è un'etichetta) né il collo di bottiglia, code o congestione, variazioni del ritardo, perdita di pacchetti o timeout: una linea lenta non è mai una linea rotta.
 > - **Quattro servizi.** Un flusso è ping, web, email o DNS (un download è web per un firewall). Non ci sono porte TCP o UDP, e il traffico indirizzato al firewall stesso non viene filtrato.

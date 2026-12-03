@@ -2384,7 +2384,23 @@ function portText(device: NetworkDevice, port: StpPort): string {
   return boundInterface(port.connection, device, port.end)?.label ?? '-';
 }
 
-const STP_PORT_HEADING = `${'PORT'.padEnd(8)} ${'TOWARDS'.padEnd(28)} ${'ROLE'.padEnd(11)} ${'STATE'.padEnd(11)} COST`;
+/** A row of a table: its cells, and how it is said */
+interface TableRow {
+  cells: string[];
+  tone?: TerminalLine['tone'];
+}
+
+/**
+ * A table whose columns are as wide as what is in them: the window of the
+ * terminal is narrow, and a row that does not fit goes on in the next line.
+ */
+function tableLines(headings: string[], rows: TableRow[], indent = ''): TerminalLine[] {
+  const widths = headings.map((title, at) => Math.max(title.length, ...rows.map((row) => row.cells[at].length)));
+  const text = (cells: string[]) => (indent + cells.map((cell, at) => cell.padEnd(widths[at])).join('  ')).trimEnd();
+  return [heading(text(headings)), ...rows.map((row) => line(text(row.cells), row.tone ?? 'normal'))];
+}
+
+const STP_PORT_HEADINGS = ['PORT', 'TOWARDS', 'ROLE', 'STATE'];
 
 /** The rows of the ports of one switch; those a failure opened say so */
 function stpPortRows(
@@ -2392,21 +2408,24 @@ function stpPortRows(
   device: NetworkDevice,
   ports: StpPort[],
   opened: Map<string, CableEnd> | undefined
-): TerminalLine[] {
+): Array<TableRow & { port: StpPort; opened: boolean }> {
   // (by port number, then the ends attached to none, in the order of the cables)
   const numberOf = (port: StpPort) => {
     const iface = boundInterface(port.connection, device, port.end);
     return iface?.kind === 'port' ? iface.port.id : Infinity;
   };
   const ordered = [...ports].sort((a, b) => (numberOf(a) === numberOf(b) ? 0 : numberOf(a) < numberOf(b) ? -1 : 1));
-  return ordered.map((port) => {
-    const wasBlocked = opened?.get(port.connection.id) === port.end;
-    return line(
-      `${portText(device, port).padEnd(8)} ${towardsText(topo, port).padEnd(28)} ${port.role.padEnd(11)} ${port.state.padEnd(11)} ${port.cost}` +
-        (wasBlocked ? '  (was blocked, open because of the failures)' : ''),
-      port.state === 'blocked' ? 'muted' : 'normal'
-    );
-  });
+  return ordered.map((port) => ({
+    cells: [portText(device, port), towardsText(topo, port), port.role, port.state],
+    tone: port.state === 'blocked' ? 'muted' : 'normal',
+    port,
+    opened: opened?.get(port.connection.id) === port.end,
+  }));
+}
+
+/** `port 7 on SW-Floor-2 was blocked, and the failures opened it` */
+function openedLine(device: NetworkDevice, port: StpPort): TerminalLine {
+  return muted(`  ${portText(device, port)} on ${device.label} was blocked, and the failures opened it`);
 }
 
 /** `SW-Core is the root` / `SW-A and SW-B are the roots`, of the parts of the drawing that are joined */
@@ -2473,8 +2492,10 @@ function showSpanningTree(topo: Topology, device?: NetworkDevice): TerminalLine[
     lines.push(line(`  ${way}`));
     if (entry.ports.length === 0) lines.push(muted('  no cable that is up'));
     else {
-      lines.push(heading(`  ${STP_PORT_HEADING}`));
-      for (const row of stpPortRows(topo, device, entry.ports, opened)) lines.push({ ...row, text: `  ${row.text}` });
+      const rows = stpPortRows(topo, device, entry.ports, opened);
+      const withCost = rows.map((row) => ({ ...row, cells: [...row.cells, String(row.port.cost)] }));
+      lines.push(...tableLines([...STP_PORT_HEADINGS, 'COST'], withCost, '  '));
+      for (const row of rows) if (row.opened) lines.push(openedLine(device, row.port));
     }
     return [...lines, ...stormLines(tree, device)];
   }
@@ -2492,26 +2513,32 @@ function showSpanningTree(topo: Topology, device?: NetworkDevice): TerminalLine[
 
   if (tree.switches.size > 0) {
     lines.push(
-      heading(`${'SWITCH'.padEnd(20)} ${'PRIORITY'.padEnd(9)} ${'MAC'.padEnd(18)} ${'ROOT COST'.padEnd(10)} ROOT PORT`)
+      ...tableLines(
+        ['SWITCH', 'PRIORITY', 'MAC', 'ROOT COST', 'ROOT PORT'],
+        [...tree.switches.values()].map((entry) => ({
+          cells: [
+            entry.device.label,
+            String(entry.priority),
+            entry.mac ?? '-',
+            String(entry.rootCost),
+            entry.rootPort ? portText(entry.device, entry.rootPort) : '-',
+          ],
+        }))
+      )
     );
-    for (const entry of tree.switches.values()) {
-      const rootPort = entry.rootPort ? portText(entry.device, entry.rootPort) : '-';
-      lines.push(
-        line(`${entry.device.label.padEnd(20)} ${String(entry.priority).padEnd(9)} ${(entry.mac ?? '-').padEnd(18)} ${String(entry.rootCost).padEnd(10)} ${rootPort}`)
-      );
-    }
-    lines.push(heading(`${'SWITCH'.padEnd(20)} ${STP_PORT_HEADING}`));
+    const rows: TableRow[] = [];
+    const notes: TerminalLine[] = [];
     for (const entry of tree.switches.values()) {
       if (entry.ports.length === 0) {
-        lines.push(muted(`${entry.device.label.padEnd(20)} no cable that is up`));
+        rows.push({ cells: [entry.device.label, '-', 'no cable that is up', '-', '-'], tone: 'muted' });
         continue;
       }
-      const rows = stpPortRows(topo, entry.device, entry.ports, opened);
-      rows.forEach((row, index) => {
-        const first = index === 0 ? entry.device.label : '';
-        lines.push({ ...row, text: `${first.padEnd(20)} ${row.text}` });
+      stpPortRows(topo, entry.device, entry.ports, opened).forEach((row, index) => {
+        rows.push({ cells: [index === 0 ? entry.device.label : '', ...row.cells], tone: row.tone });
+        if (row.opened) notes.push(openedLine(entry.device, row.port));
       });
     }
+    lines.push(...tableLines(['SWITCH', ...STP_PORT_HEADINGS], rows), ...notes);
   }
 
   const off = switches.filter((d) => d.stp?.enabled === false && !isDeviceDown(topo, d.id));

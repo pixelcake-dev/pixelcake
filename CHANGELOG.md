@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Spanning tree: in a ring of switches a port is blocked and the board marks it, a failure opens it, and a ring where it is turned off everywhere is a broadcast storm.
+
+### Added
+- **Spanning tree is simulated.** Between switches closed in a ring, or joined by more than one cable, one port is blocked and carries no traffic; every answer follows the tree. It is one tree for all the VLANs, as RSTP works it out once it has settled: the root is the switch with the lowest bridge priority, between equal ones the lowest MAC address; the cost of a port comes from the speed of its link (10 Mbps 2000000, 100 Mbps 200000, 1 Gbps 20000, 2.5 Gbps 8000, 10 Gbps 2000; an automatic port follows the other end, two automatic ones count as 1 Gbps). It is on on every switch, as out of the box, and can be turned off on each. Access points, hubs and the switches where it is off let the messages of the others through; routers, firewalls, the Internet symbol and end devices end a part of the tree. **On existing drawings the way changes where switches are closed in a ring**, and only there: no verdict of the samples changes, and only the two sites have a ring. Of two cables between the same two switches, one is blocked.
+- **The board marks a blocked port** with a bar across the cable, near the switch that blocks it, while building, while presenting and in the exported image, in both themes; its tooltip names the switch and the port. A cable with a blocked end carries no particles, and the animated packet never takes it.
+- **Failures open blocked ports.** In presentation mode the tree is the one of the drawing with its failures: take SW-Core of the two sites down and the port between the two floors opens. An answer whose way crosses a port a failure opened says so in a note, with the time a real network takes (less than a second with RSTP, 30 to 50 seconds with classic STP). The counts of the effect on the rest of the network follow: with SW-Core down 16 exchanges stop, 2 take another path and 2 do not change.
+- **A broadcast storm.** A ring where spanning tree is turned off on every switch takes down the VLANs that go round it, on every switch the storm reaches: `loop without spanning tree: broadcast storm in VLAN 10 on SW-1, SW-2, SW-3`. No drawing saved so far can be in one: until now no version saved the setting as off. A ring of access points or hubs only stays as it was.
+- **A VLAN cut off by the tree says so**: `VLAN 20 does not get through: port 7 on SW-2, on the only way that carries it, is blocked by spanning tree`. A blocked port is never the reason of an answer it has nothing to do with.
+- **Every switch has a MAC address**, its identity in the tree. A new, pasted or bulk-added switch gets a generated one; the switches of a drawing saved before get `02:00:00:00:00:01` and on when it is opened, in the order they were drawn, once. It is saved in the project file (`mac`), in the YAML and in the Terraform sketch, and shown in the window of the switch.
+- **In the window of a switch**, «Spanning tree» (“Spanning tree”) says the MAC address, the role in the drawing («Radice», or «Verso la radice: porta 8»; “Root”, “Towards the root: port 8”), the root, and the storm when there is one. **In the window of a cable** between switches, what each end does: «Inoltra» or «Bloccata» (“Forwarding”, “Blocked”), with its role.
+- **In the terminal** (NCL 0.7): `show spanning-tree` (or `show stp`), of the whole drawing or of one switch, prints the roots, the cost of the way to them, and the role and the state of each port; `spanning-tree on|off` and `spanning-tree priority <n>` set it on a switch and say what the tree is now. `show config` of a switch says whether it takes part, its priority and its MAC.
+- A page of the documentation on spanning tree, in both languages, on the sample of the two sites.
+
+### Changed
+- In the sample of the two sites SW-Core has bridge priority 4096, so it is the root, and the port of SW-Floor-2 towards SW-Floor-1 is blocked. Traffic between the two PCs of the head office goes through SW-Core.
+- Spanning tree turned off in the window of a switch is saved as off, with its mode and its priority; until now it was thrown away. A switch whose setting nobody changed saves nothing.
+- The old fields of a cable `stpPortState` and `stpPortPriority`, which no window showed and nothing read, are still read and written back, and used by nothing: the state is worked out.
+- The figures of the two sites in the documentation show the blocked port.
+
+### Not simulated
+- A tree for each VLAN (PVST+, MST: the mode is kept and changes nothing), costs and priorities written on a port, BPDU guard, root guard and edge ports, link aggregation, the steps of the convergence.
+
 ## [0.9.4] - 2026-11-26
 
 A ping takes the time it would take on a real network, from the medium and the length of every link; mail is fetched by its recipient, and cloud mail no longer needs an address on the Internet symbol; the Internet refuses private addresses on the way out too; a DHCP pool keeps away only from its own network; and failures can be set from the terminal in presentation mode.

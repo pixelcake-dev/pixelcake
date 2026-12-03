@@ -11,8 +11,11 @@ import type { CableEnd } from '@/engine';
 
 /** Measures of the mark, in the units of the drawing */
 export const BLOCKED_MARK = {
-  /** How far from the end of the cable the bar sits: clear of the connection point (8 across) */
-  distance: 26,
+  /**
+   * How far from the end of the cable the bar sits: out of the frame of the device (its sides are
+   * about 27 from where a cable ends), which would take the pointer in its place
+   */
+  distance: 36,
   /** A short cable keeps the bar this fraction of its length from the end, at most */
   nearestShare: 0.3,
   /** Half of the length of the bar: it stands out of a cable that is 4 thick */

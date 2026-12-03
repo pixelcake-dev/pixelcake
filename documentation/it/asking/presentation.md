@@ -76,7 +76,7 @@ Il pannello lo scrive come una frase, "Ping tra i 5 dispositivi finali: 20 comun
 
 Il tipo di comunicazione contata è quello scelto nella domanda, «Ping», «Web» o «Email»: cambialo per contarne un altro. Un disegno grande richiede un momento, e il pannello dice «Calcolo l'effetto sul resto della rete…». Con meno di due dispositivi finali che hanno un indirizzo dice «Per misurare l'effetto servono almeno due dispositivi finali (PC, server…) con un indirizzo.»
 
-Il motore prende la strada più corta che funziona. Lo spanning tree e protocolli simili non sono simulati, quindi una comunicazione che "passa da un'altra strada" prende la più corta che i cavi permettono, non quella che avrebbe scelto uno switch vero.
+Tra switch chiusi ad anello la strada è quella che lascia lo [spanning tree](../building/spanning-tree.md). Rompi un cavo o uno switch dell'anello e la porta bloccata si apre: il suo segno sparisce dal canvas, e le comunicazioni che ora la attraversano "passano da un'altra strada". Il pannello confronta la rete prima del guasto con la rete quando si è assestata di nuovo; la risposta dice in una nota quanto ci vuole in una rete vera.
 
 ## Scrivere sopra il disegno {#annotations}
 

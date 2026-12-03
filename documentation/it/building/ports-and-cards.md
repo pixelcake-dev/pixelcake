@@ -72,7 +72,7 @@ L'app non controlla, invece, se i valori stanno bene insieme. Una porta con un i
 ## Limiti {#limits}
 
 > [!LIMITS]
-> - Velocità e PoE non sono simulati: una porta da 10 Mbps è veloce come una da 10 Gbps, e uno switch non resta mai senza energia.
-> - Lo spanning tree e le altre impostazioni di una porta che servono solo a descriverla (la modalità di una porta di router, IPS/IDS) restano con il disegno e non le legge nessuno.
+> - La velocità di una porta conta per il costo di una strada nello [spanning tree](spanning-tree.md#tree) e per nient'altro: un pacchetto passa da una porta da 10 Mbps veloce come da una da 10 Gbps. Il PoE non è simulato: uno switch non resta mai senza energia.
+> - Le impostazioni di una porta che servono solo a descriverla (la modalità di una porta di router, IPS/IDS) restano con il disegno e non le legge nessuno.
 > - Una porta appartiene a un cavo solo. Un dispositivo con più cavi che porte lascia i cavi in più senza porta, e su quei cavi il motore salta le regole che riguardano le porte, con una nota.
-> - Un indirizzo MAC è solo un'etichetta: nulla viene appreso o filtrato in base a esso.
+> - L'indirizzo MAC di una scheda è solo un'etichetta: nulla viene appreso o filtrato in base a esso. Quello di uno switch è la sua identità nello [spanning tree](spanning-tree.md#tree).

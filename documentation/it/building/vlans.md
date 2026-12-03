@@ -140,5 +140,5 @@ Ogni comando, con le sue opzioni e altri esempi, è in [Interfacce e VLAN](../te
 > [!LIMITS]
 > - Per passare da una VLAN all'altra serve una porta di router, o di firewall, in ciascuna VLAN. Le sottointerfacce su una porta sola (il "router on a stick") non sono modellate.
 > - Il traffico senza etichetta di un trunk è sempre nella VLAN 1: non c'è una VLAN nativa da scegliere.
-> - Lo spanning tree non è simulato: un disegno con cavi ridondanti tra switch è percorso senza anelli, ma nessuna porta viene bloccata.
+> - Lo [spanning tree](spanning-tree.md) è un albero solo per tutte le VLAN: una VLAN che passa soltanto da un cavo bloccato resta tagliata fuori, e la risposta lo dice.
 > - Non ci sono l'apprendimento degli indirizzi MAC, VTP o GVRP, la VLAN voce, le VLAN private, la doppia etichetta.

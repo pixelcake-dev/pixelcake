@@ -54,25 +54,25 @@ const INTACT = [
   '  SW-Core and SW-Branch are the roots; 1 port is blocked',
   '  root SW-Core: priority 4096, MAC 02:00:00:00:00:01, 3 switches',
   '  root SW-Branch: priority 32768, MAC 02:00:00:00:00:04, 1 switch',
-  'SWITCH               PRIORITY  MAC                ROOT COST  ROOT PORT',
-  'SW-Core              4096      02:00:00:00:00:01  0          -',
-  'SW-Floor-1           32768     02:00:00:00:00:02  20000      port 8',
-  'SW-Floor-2           32768     02:00:00:00:00:03  20000      port 8',
-  'SW-Branch            32768     02:00:00:00:00:04  0          -',
-  'SWITCH               PORT     TOWARDS                      ROLE        STATE       COST',
-  'SW-Core              port 1   Srv-File (eth0)              designated  forwarding  20000',
-  '                     port 6   SW-Floor-1 (port 8)          designated  forwarding  20000',
-  '                     port 7   SW-Floor-2 (port 8)          designated  forwarding  20000',
-  '                     port 8   R-HQ (port 1)                designated  forwarding  20000',
-  'SW-Floor-1           port 1   PC-HQ-1 (eth0)               designated  forwarding  20000',
-  '                     port 7   SW-Floor-2 (port 7)          designated  forwarding  20000',
-  '                     port 8   SW-Core (port 6)             root        forwarding  20000',
-  'SW-Floor-2           port 1   PC-HQ-2 (eth0)               designated  forwarding  20000',
-  '                     port 7   SW-Floor-1 (port 7)          alternate   blocked     20000',
-  '                     port 8   SW-Core (port 7)             root        forwarding  20000',
-  'SW-Branch            port 1   PC-Branch-1 (eth0)           designated  forwarding  20000',
-  '                     port 2   PC-Branch-2 (eth0)           designated  forwarding  20000',
-  '                     port 8   R-Branch (port 1)            designated  forwarding  20000',
+  'SWITCH      PRIORITY  MAC                ROOT COST  ROOT PORT',
+  'SW-Core     4096      02:00:00:00:00:01  0          -',
+  'SW-Floor-1  32768     02:00:00:00:00:02  20000      port 8',
+  'SW-Floor-2  32768     02:00:00:00:00:03  20000      port 8',
+  'SW-Branch   32768     02:00:00:00:00:04  0          -',
+  'SWITCH      PORT    TOWARDS              ROLE        STATE',
+  'SW-Core     port 1  Srv-File (eth0)      designated  forwarding',
+  '            port 6  SW-Floor-1 (port 8)  designated  forwarding',
+  '            port 7  SW-Floor-2 (port 8)  designated  forwarding',
+  '            port 8  R-HQ (port 1)        designated  forwarding',
+  'SW-Floor-1  port 1  PC-HQ-1 (eth0)       designated  forwarding',
+  '            port 7  SW-Floor-2 (port 7)  designated  forwarding',
+  '            port 8  SW-Core (port 6)     root        forwarding',
+  'SW-Floor-2  port 1  PC-HQ-2 (eth0)       designated  forwarding',
+  '            port 7  SW-Floor-1 (port 7)  alternate   blocked',
+  '            port 8  SW-Core (port 7)     root        forwarding',
+  'SW-Branch   port 1  PC-Branch-1 (eth0)   designated  forwarding',
+  '            port 2  PC-Branch-2 (eth0)   designated  forwarding',
+  '            port 8  R-Branch (port 1)    designated  forwarding',
 ];
 
 describe('show spanning-tree', () => {
@@ -80,14 +80,20 @@ describe('show spanning-tree', () => {
     expect(say('show spanning-tree')).toEqual(INTACT);
   });
 
+  it('fits the window of the terminal as it opens: no row of a table goes on in the next line', () => {
+    for (const row of [...INTACT.slice(4), ...say('show spanning-tree on SW-Floor-2').slice(2)]) {
+      expect(row.length, row).toBeLessThanOrEqual(64);
+    }
+  });
+
   it('prints one switch: its way to the root, and its ports by number', () => {
     expect(say('show spanning-tree on SW-Floor-2')).toEqual([
       'SW-Floor-2 — priority 32768, MAC 02:00:00:00:00:03',
       '  root SW-Core, cost 20000 through port 8',
-      '  PORT     TOWARDS                      ROLE        STATE       COST',
-      '  port 1   PC-HQ-2 (eth0)               designated  forwarding  20000',
-      '  port 7   SW-Floor-1 (port 7)          alternate   blocked     20000',
-      '  port 8   SW-Core (port 7)             root        forwarding  20000',
+      '  PORT    TOWARDS              ROLE        STATE       COST',
+      '  port 1  PC-HQ-2 (eth0)       designated  forwarding  20000',
+      '  port 7  SW-Floor-1 (port 7)  alternate   blocked     20000',
+      '  port 8  SW-Core (port 7)     root        forwarding  20000',
     ]);
     expect(say('show spanning-tree of SW-Core')[1]).toBe('  SW-Core is the root');
   });
@@ -172,7 +178,7 @@ describe('show spanning-tree', () => {
     presentation().toggleConnectionFailure(cable.id);
     const rows = say('show spanning-tree on SW-Floor-2');
     expect(rows.join('\n')).not.toContain('SW-Core (port 7)');
-    expect(rows.join('\n')).toContain('SW-Floor-1 (port 7)          root        forwarding');
+    expect(rows.join('\n')).toContain('SW-Floor-1 (port 7)  root        forwarding');
   });
 
   it('is the tree of the drawing as it is now in presentation mode, and says which ports the failures opened', () => {
@@ -182,16 +188,17 @@ describe('show spanning-tree', () => {
     expect(lines[0]).toBe('SPANNING TREE — one tree for all the VLANs, the drawing as it is now with its failures');
     expect(lines).toContain('  SW-Floor-1 and SW-Branch are the roots; no port is blocked');
     expect(lines).toContain('  down: SW-Core');
-    expect(lines).toContain(
-      '                     port 7   SW-Floor-1 (port 7)          root        forwarding  20000  (was blocked, open because of the failures)'
-    );
-    expect(lines.filter((l) => l.includes('open because of the failures'))).toHaveLength(1);
+    expect(lines).toContain('            port 7  SW-Floor-1 (port 7)  root        forwarding');
+    expect(lines.filter((l) => l.includes('the failures opened it'))).toEqual([
+      '  port 7 on SW-Floor-2 was blocked, and the failures opened it',
+    ]);
     expect(say('show spanning-tree on SW-Floor-2')).toEqual([
       'SW-Floor-2 — priority 32768, MAC 02:00:00:00:00:03',
       '  root SW-Floor-1, cost 20000 through port 7',
-      '  PORT     TOWARDS                      ROLE        STATE       COST',
-      '  port 1   PC-HQ-2 (eth0)               designated  forwarding  20000',
-      '  port 7   SW-Floor-1 (port 7)          root        forwarding  20000  (was blocked, open because of the failures)',
+      '  PORT    TOWARDS              ROLE        STATE       COST',
+      '  port 1  PC-HQ-2 (eth0)       designated  forwarding  20000',
+      '  port 7  SW-Floor-1 (port 7)  root        forwarding  20000',
+      '  port 7 on SW-Floor-2 was blocked, and the failures opened it',
     ]);
     expect(say('show spanning-tree on SW-Core')).toEqual([
       'SW-Core — priority 4096, MAC 02:00:00:00:00:01',
@@ -210,9 +217,9 @@ describe('show spanning-tree', () => {
   });
 
   it('does not mark a port opened by a failure on a drawing without failures', () => {
-    expect(say('show spanning-tree').join('\n')).not.toContain('open because');
+    expect(say('show spanning-tree').join('\n')).not.toContain('failures opened');
     presentation().enter();
-    expect(say('show spanning-tree').join('\n')).not.toContain('open because');
+    expect(say('show spanning-tree').join('\n')).not.toContain('failures opened');
     expect(say('show spanning-tree')[0]).toBe('SPANNING TREE — one tree for all the VLANs');
   });
 

@@ -76,7 +76,7 @@ The panel writes it as a sentence, "Ping between the 5 end devices: 20 exchanges
 
 The kind of exchange counted is the one chosen in the question, “Ping”, “Web” or “Email”: change it to count another. A big drawing takes a moment, and the panel says “Working out the effect on the rest of the network…”. With fewer than two end devices that have an address it says “Measuring the effect takes at least two end devices (PCs, servers…) with an address.”.
 
-The engine takes the shortest path that works. Spanning tree and similar protocols are not simulated, so a path that "takes another path" is the shortest one the cables allow, not the one a real switch would have chosen.
+Between switches closed in a ring the path is the one [spanning tree](../building/spanning-tree.md) leaves. Break a cable or a switch of the ring and the blocked port opens: its mark goes from the board, and the exchanges that now cross it "take another path". The panel compares the network before the failure with the network once it has settled again; the answer says in a note how long that takes on a real one.
 
 ## Writing over the drawing {#annotations}
 

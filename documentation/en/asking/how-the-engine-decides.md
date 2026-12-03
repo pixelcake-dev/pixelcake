@@ -42,7 +42,7 @@ Trace complete: destination reached.
 
 Each line is a device the packet went through: `○` passed on, `●` delivered, and `✗` dropped. What a device did is written after the dash. PC-1 decided that Web-01 is outside its network, so it sent the packet to its gateway; the delivery crossed SW-Office; Router-1 decided that 192.168.20.0/24 is on its port 2; the delivery crossed SW-Servers and reached Web-01.
 
-The way a packet takes is not chosen by a metric. At layer 3 the routing table says which address comes next; at layer 2 the engine takes the shortest chain of cables that works, as [below](#layer-2) explains. Cable speeds and the names of the cables count for nothing.
+At layer 3 the routing table says which address comes next, and no metric chooses between two routes. At layer 2 the engine takes the shortest chain of cables that works; where switches are closed in a ring, [spanning tree](../building/spanning-tree.md) leaves one, as [below](#layer-2) explains. The speed of a port counts only there, for the cost of the way to the root; the names of the cables count for nothing.
 
 ## At layer 3 {#layer-3}
 
@@ -127,7 +127,7 @@ Web has a forward and ping has none: the same server is reached by one question 
 
 ## At layer 2 {#layer-2}
 
-The delivery looks for the device that answers for the next address on the sender's own network. It goes out over the cables and follows them breadth first, in the order the cables were drawn, so that **the shortest chain of cables that works is the one taken**. When two chains are equally short, the one found first is taken. A port that is off, a cut cable or a VLAN that does not pass is gone round when the drawing has another way. Spanning tree is not simulated: a drawing with a loop of switches is walked without looping, and no port is blocked.
+The delivery looks for the device that answers for the next address on the sender's own network. It goes out over the cables and follows them breadth first, in the order the cables were drawn, so that **the shortest chain of cables that works is the one taken**. When two chains are equally short, the one found first is taken. A port that is off, a cut cable or a VLAN that does not pass is gone round when the drawing has another way. Between switches closed in a ring there is one chain to take: [spanning tree](../building/spanning-tree.md) blocks the ports that would close the loop, and a cable blocked at either end carries nothing. The tree is the one of the drawing as it is, failures included: with a cable of the ring cut, the blocked port is open. Where spanning tree is turned off on every switch of a ring there is nothing to break it: a [broadcast storm](../building/spanning-tree.md#storm), and every frame in its VLANs is dropped.
 
 At every cable the engine checks, in this order:
 
@@ -140,7 +140,7 @@ At every cable the engine checks, in this order:
 
 The cable end is attached to a port or a network card of its device ([the two ends](../building/cables.md#ends)). Rules that belong to a port, such as the state of the port, its VLAN and its zone, are applied only when that is known. A cable end attached to nothing is accepted, and the answer carries a note: `link A–B has no port binding…: per-port rules skipped`. On a firewall with rules the zone of that end is not known, so what no rule allows is blocked there (step 2 of [the firewall](#firewall)).
 
-When nothing answers for the address, the reason is the first thing that stopped the packet on the shortest chain of cables to the device that should have answered. What stopped it on a side branch says nothing about the way there. When nothing stopped it, the reason is what is wrong with the network itself: the device is on another network and there is no router in between (`no router between subnets 192.168.10.0 and 192.168.20.0 — L2 devices cannot route`), or an end device sits in the way (`PC-2 is an end device: it does not forward traffic for others`), or a router sits between two devices addressed in one network (`… a router does not pass traffic within one network`), or nobody has the address.
+When nothing answers for the address, the engine looks first at whether spanning tree or a storm is to blame: it asks again as if they were not there, and when the packet then gets through, they are the reason (`VLAN 20 does not get through: port 7 on SW-2, on the only way that carries it, is blocked by spanning tree`). A blocked port is never given as the reason otherwise. When they are not, the reason is the first thing that stopped the packet on the shortest chain of cables to the device that should have answered. What stopped it on a side branch says nothing about the way there. When nothing stopped it, the reason is what is wrong with the network itself: the device is on another network and there is no router in between (`no router between subnets 192.168.10.0 and 192.168.20.0 — L2 devices cannot route`), or an end device sits in the way (`PC-2 is an end device: it does not forward traffic for others`), or a router sits between two devices addressed in one network (`… a router does not pass traffic within one network`), or nobody has the address.
 
 ## Who forwards what {#who-forwards}
 
@@ -306,6 +306,8 @@ The reasons are written in English, in both languages of the interface, and name
 | `firewall FW-Edge: no rule allows it, and the zone policy cannot decide: …` | a firewall with rules, none of them allows the packet, and the zone of a side is not known: the end says which |
 | `address conflict: 192.168.20.10 is on both Web-01 and Mail-01, …` | two devices have the address the question goes to, or comes from |
 | `Internet does not carry private addresses: …` | a private address reached the Internet symbol, or was to leave it |
+| `VLAN 20 does not get through: port 7 on SW-2, …, is blocked by spanning tree` | the only cable that carries the VLAN is the one spanning tree blocks |
+| `loop without spanning tree: broadcast storm in VLAN 10 on SW-1, SW-2, SW-3` | spanning tree is turned off on every switch of a ring |
 | `SW-Core is down`, `link R-HQ–R-Branch is down` | a simulated failure |
 | `PC-2 is an end device: it does not forward traffic for others` | the only way goes through an end device |
 | `Laptop-1 has no address: no DHCP server answers on its network` | a card on DHCP got no lease |
@@ -316,6 +318,7 @@ What the engine cannot verify is **never passed silently as a success**: it adds
 - `Router-1 has no interface addresses: gateway and routing not verified`: the router's ports carry no address, so it is assumed to pass the packet on.
 - `Internet is not simulated: traffic assumed to pass`: the Internet symbol is a stand-in. `203.0.113.1 is not in the drawing: Internet assumed to take the traffic` says a gateway belongs to the outside world.
 - `link A–B has no port binding…: per-port rules skipped`: one end of a cable is attached to no port or card.
+- `port 7 on SW-Floor-2 was blocked by spanning tree and is now open: …`: a simulated failure opened a port the packet crosses, and a real network takes its time to do it.
 - `firewall FW-1 has no zone binding: allowed` (a firewall with no rule switched on), or a rule `names a zone and the link is not attached to a port: skipped`, or `names a zone and port 4 is in no zone: skipped`.
 - `firewall FW-1: allowed by rule 1 (…)`, `router R-1: denied by rule 1 (…)`, `NAT: source … → …`, and the line about a route that is unusable and the one used instead, which tell what the device did and are there to be read.
 
@@ -324,7 +327,7 @@ The terminal prints the notes under the answer. The simulation panel shows only 
 ## What is not simulated {#not-simulated}
 
 > [!LIMITS]
-> - **It is not a packet simulator.** There is no ARP, no MAC table, no spanning tree, no dynamic routing (RIP, OSPF, BGP) and no gateway redundancy: a host has one gateway for each network card. Routes are the ones written.
+> - **It is not a packet simulator.** There is no ARP, no MAC table, no dynamic routing (RIP, OSPF, BGP) and no gateway redundancy: a host has one gateway for each network card. Routes are the ones written.
 > - **Only the line itself is looked at.** A route is withdrawn when the port it leaves by is switched off, or when its line carries nothing: the cables are cut, the devices at their other ends are down, or the interfaces there are switched off. A next hop that dies behind a switch is not seen, as with a static route on real hardware, and the packet is lost there.
 > - **The time is worked out, not measured.** The time printed by `ping` is a sum of typical values: the medium and the length of each cable, each device crossed, the two ends ([the time of a ping](#time)). There is no bandwidth ("Bandwidth" is a label) and no bottleneck, no queue or congestion, no jitter, no packet loss and no timeout: a slow line is never a broken one.
 > - **Four services.** A flow is ping, web, email or DNS (a download is web to a firewall). There are no TCP or UDP ports, and traffic addressed to the firewall itself is not filtered.

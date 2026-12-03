@@ -521,10 +521,10 @@ result the moment the drawing changes.
 pixelcake> show spanning-tree on SW-Floor-2
 SW-Floor-2 — priority 32768, MAC 02:00:00:00:00:03
   root SW-Core, cost 20000 through port 8
-  PORT     TOWARDS                      ROLE        STATE       COST
-  port 1   PC-HQ-2 (eth0)               designated  forwarding  20000
-  port 7   SW-Floor-1 (port 7)          alternate   blocked     20000
-  port 8   SW-Core (port 7)             root        forwarding  20000
+  PORT    TOWARDS              ROLE        STATE       COST
+  port 1  PC-HQ-2 (eth0)       designated  forwarding  20000
+  port 7  SW-Floor-1 (port 7)  alternate   blocked     20000
+  port 8  SW-Core (port 7)     root        forwarding  20000
 ```
 
 ```ncl sample=two-sites
@@ -542,9 +542,10 @@ SW-Core is down
 pixelcake> show spanning-tree on SW-Floor-2
 SW-Floor-2 — priority 32768, MAC 02:00:00:00:00:03
   root SW-Floor-1, cost 20000 through port 7
-  PORT     TOWARDS                      ROLE        STATE       COST
-  port 1   PC-HQ-2 (eth0)               designated  forwarding  20000
-  port 7   SW-Floor-1 (port 7)          root        forwarding  20000  (was blocked, open because of the failures)
+  PORT    TOWARDS              ROLE        STATE       COST
+  port 1  PC-HQ-2 (eth0)       designated  forwarding  20000
+  port 7  SW-Floor-1 (port 7)  root        forwarding  20000
+  port 7 on SW-Floor-2 was blocked, and the failures opened it
 ```
 
 #### Who forwards what

@@ -424,7 +424,7 @@ Per tutto il disegno la risposta ha tre parti. Prima le radici, una per ogni par
 | `TOWARDS` | Che cosa c'è all'altro capo del cavo: il dispositivo e la sua interfaccia |
 | `ROLE` | `root` (la strada verso la radice), `designated` (porta il traffico del suo cavo verso la radice), `alternate` (bloccata: il cavo lo porta un altro switch), `backup` (bloccata: lo porta un'altra porta dello stesso switch) |
 | `STATE` | `forwarding` per una porta root e una designated, `blocked` per le altre: una porta bloccata non invia e non riceve |
-| `COST` | Il costo della porta, dalla velocità del suo collegamento: 20000 per 1 Gbps, 200000 per 100 Mbps, 2000 per 10 Gbps |
+| `COST` | Solo quando si indica uno switch: il costo della porta, dalla velocità del suo collegamento: 20000 per 1 Gbps, 200000 per 100 Mbps, 2000 per 10 Gbps |
 
 Sotto le tabelle ci sono gli switch in cui lo spanning tree è spento, quelli spenti per un guasto e le tempeste, ciascuna con il suo motivo. Le due sedi di questo esempio sono due parti separate, quindi le radici sono due. SW-Piano-2 ha una porta bloccata: il cavo tra i due piani non serve finché tutti e due raggiungono SW-Core.
 
@@ -434,25 +434,25 @@ SPANNING TREE — one tree for all the VLANs
   SW-Core and SW-Filiale are the roots; 1 port is blocked
   root SW-Core: priority 4096, MAC 02:00:00:00:00:01, 3 switches
   root SW-Filiale: priority 32768, MAC 02:00:00:00:00:04, 1 switch
-SWITCH               PRIORITY  MAC                ROOT COST  ROOT PORT
-SW-Core              4096      02:00:00:00:00:01  0          -
-SW-Piano-1           32768     02:00:00:00:00:02  20000      port 8
-SW-Piano-2           32768     02:00:00:00:00:03  20000      port 8
-SW-Filiale           32768     02:00:00:00:00:04  0          -
-SWITCH               PORT     TOWARDS                      ROLE        STATE       COST
-SW-Core              port 1   Srv-File (eth0)              designated  forwarding  20000
-                     port 6   SW-Piano-1 (port 8)          designated  forwarding  20000
-                     port 7   SW-Piano-2 (port 8)          designated  forwarding  20000
-                     port 8   R-Sede (port 1)              designated  forwarding  20000
-SW-Piano-1           port 1   PC-Sede-1 (eth0)             designated  forwarding  20000
-                     port 7   SW-Piano-2 (port 7)          designated  forwarding  20000
-                     port 8   SW-Core (port 6)             root        forwarding  20000
-SW-Piano-2           port 1   PC-Sede-2 (eth0)             designated  forwarding  20000
-                     port 7   SW-Piano-1 (port 7)          alternate   blocked     20000
-                     port 8   SW-Core (port 7)             root        forwarding  20000
-SW-Filiale           port 1   PC-Filiale-1 (eth0)          designated  forwarding  20000
-                     port 2   PC-Filiale-2 (eth0)          designated  forwarding  20000
-                     port 8   R-Filiale (port 1)           designated  forwarding  20000
+SWITCH      PRIORITY  MAC                ROOT COST  ROOT PORT
+SW-Core     4096      02:00:00:00:00:01  0          -
+SW-Piano-1  32768     02:00:00:00:00:02  20000      port 8
+SW-Piano-2  32768     02:00:00:00:00:03  20000      port 8
+SW-Filiale  32768     02:00:00:00:00:04  0          -
+SWITCH      PORT    TOWARDS              ROLE        STATE
+SW-Core     port 1  Srv-File (eth0)      designated  forwarding
+            port 6  SW-Piano-1 (port 8)  designated  forwarding
+            port 7  SW-Piano-2 (port 8)  designated  forwarding
+            port 8  R-Sede (port 1)      designated  forwarding
+SW-Piano-1  port 1  PC-Sede-1 (eth0)     designated  forwarding
+            port 7  SW-Piano-2 (port 7)  designated  forwarding
+            port 8  SW-Core (port 6)     root        forwarding
+SW-Piano-2  port 1  PC-Sede-2 (eth0)     designated  forwarding
+            port 7  SW-Piano-1 (port 7)  alternate   blocked
+            port 8  SW-Core (port 7)     root        forwarding
+SW-Filiale  port 1  PC-Filiale-1 (eth0)  designated  forwarding
+            port 2  PC-Filiale-2 (eth0)  designated  forwarding
+            port 8  R-Filiale (port 1)   designated  forwarding
 ```
 
 Con uno switch, solo quello: dove va la sua strada verso la radice, e le sue porte. `show stp` e `show spanning tree` sono lo stesso comando.
@@ -461,10 +461,10 @@ Con uno switch, solo quello: dove va la sua strada verso la radice, e le sue por
 pixelcake> show spanning-tree on SW-Piano-2
 SW-Piano-2 — priority 32768, MAC 02:00:00:00:00:03
   root SW-Core, cost 20000 through port 8
-  PORT     TOWARDS                      ROLE        STATE       COST
-  port 1   PC-Sede-2 (eth0)             designated  forwarding  20000
-  port 7   SW-Piano-1 (port 7)          alternate   blocked     20000
-  port 8   SW-Core (port 7)             root        forwarding  20000
+  PORT    TOWARDS              ROLE        STATE       COST
+  port 1  PC-Sede-2 (eth0)     designated  forwarding  20000
+  port 7  SW-Piano-1 (port 7)  alternate   blocked     20000
+  port 8  SW-Core (port 7)     root        forwarding  20000
 ```
 
 Un dispositivo che non è uno switch riceve una riga che lo dice, e un disegno senza switch lo dice anche lui. Una parola vicina al comando riceve il comando:
@@ -491,7 +491,7 @@ pixelcake> show spanning-tree
 no switch on the drawing: spanning tree runs on switches
 ```
 
-In [modalità presentazione](../asking/presentation.md#failures) l'albero è quello del disegno com'è adesso, con i suoi guasti: uno switch spento non partecipa, e un cavo tagliato non c'è. Una porta che i guasti hanno aperto, bloccata sul disegno intatto e che ora porta traffico, lo dice in fondo alla sua riga.
+In [modalità presentazione](../asking/presentation.md#failures) l'albero è quello del disegno com'è adesso, con i suoi guasti: uno switch spento non partecipa, e un cavo tagliato non c'è. Una porta che i guasti hanno aperto, bloccata sul disegno intatto e che ora porta traffico, è nominata in una riga sotto la tabella.
 
 ```ncl sample=two-sites presentation
 pixelcake> fail SW-Core
@@ -501,25 +501,27 @@ SPANNING TREE — one tree for all the VLANs, the drawing as it is now with its 
   SW-Piano-1 and SW-Filiale are the roots; no port is blocked
   root SW-Piano-1: priority 32768, MAC 02:00:00:00:00:02, 2 switches
   root SW-Filiale: priority 32768, MAC 02:00:00:00:00:04, 1 switch
-SWITCH               PRIORITY  MAC                ROOT COST  ROOT PORT
-SW-Piano-1           32768     02:00:00:00:00:02  0          -
-SW-Piano-2           32768     02:00:00:00:00:03  20000      port 7
-SW-Filiale           32768     02:00:00:00:00:04  0          -
-SWITCH               PORT     TOWARDS                      ROLE        STATE       COST
-SW-Piano-1           port 1   PC-Sede-1 (eth0)             designated  forwarding  20000
-                     port 7   SW-Piano-2 (port 7)          designated  forwarding  20000
-SW-Piano-2           port 1   PC-Sede-2 (eth0)             designated  forwarding  20000
-                     port 7   SW-Piano-1 (port 7)          root        forwarding  20000  (was blocked, open because of the failures)
-SW-Filiale           port 1   PC-Filiale-1 (eth0)          designated  forwarding  20000
-                     port 2   PC-Filiale-2 (eth0)          designated  forwarding  20000
-                     port 8   R-Filiale (port 1)           designated  forwarding  20000
+SWITCH      PRIORITY  MAC                ROOT COST  ROOT PORT
+SW-Piano-1  32768     02:00:00:00:00:02  0          -
+SW-Piano-2  32768     02:00:00:00:00:03  20000      port 7
+SW-Filiale  32768     02:00:00:00:00:04  0          -
+SWITCH      PORT    TOWARDS              ROLE        STATE
+SW-Piano-1  port 1  PC-Sede-1 (eth0)     designated  forwarding
+            port 7  SW-Piano-2 (port 7)  designated  forwarding
+SW-Piano-2  port 1  PC-Sede-2 (eth0)     designated  forwarding
+            port 7  SW-Piano-1 (port 7)  root        forwarding
+SW-Filiale  port 1  PC-Filiale-1 (eth0)  designated  forwarding
+            port 2  PC-Filiale-2 (eth0)  designated  forwarding
+            port 8  R-Filiale (port 1)   designated  forwarding
+  port 7 on SW-Piano-2 was blocked, and the failures opened it
   down: SW-Core
 pixelcake> show spanning-tree on SW-Piano-2
 SW-Piano-2 — priority 32768, MAC 02:00:00:00:00:03
   root SW-Piano-1, cost 20000 through port 7
-  PORT     TOWARDS                      ROLE        STATE       COST
-  port 1   PC-Sede-2 (eth0)             designated  forwarding  20000
-  port 7   SW-Piano-1 (port 7)          root        forwarding  20000  (was blocked, open because of the failures)
+  PORT    TOWARDS              ROLE        STATE       COST
+  port 1  PC-Sede-2 (eth0)     designated  forwarding  20000
+  port 7  SW-Piano-1 (port 7)  root        forwarding  20000
+  port 7 on SW-Piano-2 was blocked, and the failures opened it
 ```
 
 Quando in un anello nessuno switch ha lo spanning tree acceso, niente lo interrompe. L'anello è una tempesta di broadcast, e la risposta la nomina, come motivo di ogni scambio che ci passa:
@@ -539,12 +541,12 @@ pixelcake> show spanning-tree
 SPANNING TREE — one tree for all the VLANs
   SW-Filiale is the root; no port is blocked
   root SW-Filiale: priority 32768, MAC 02:00:00:00:00:04, 1 switch
-SWITCH               PRIORITY  MAC                ROOT COST  ROOT PORT
-SW-Filiale           32768     02:00:00:00:00:04  0          -
-SWITCH               PORT     TOWARDS                      ROLE        STATE       COST
-SW-Filiale           port 1   PC-Filiale-1 (eth0)          designated  forwarding  20000
-                     port 2   PC-Filiale-2 (eth0)          designated  forwarding  20000
-                     port 8   R-Filiale (port 1)           designated  forwarding  20000
+SWITCH      PRIORITY  MAC                ROOT COST  ROOT PORT
+SW-Filiale  32768     02:00:00:00:00:04  0          -
+SWITCH      PORT    TOWARDS              ROLE        STATE
+SW-Filiale  port 1  PC-Filiale-1 (eth0)  designated  forwarding
+            port 2  PC-Filiale-2 (eth0)  designated  forwarding
+            port 8  R-Filiale (port 1)   designated  forwarding
   spanning tree is off on SW-Core, SW-Piano-1, SW-Piano-2: none of their ports is blocked
   loop without spanning tree: broadcast storm on SW-Core, SW-Piano-1, SW-Piano-2
 ```

@@ -72,7 +72,7 @@ What the app does not check is whether the values make sense together. A port wi
 ## Limits {#limits}
 
 > [!LIMITS]
-> - Speed and PoE are not simulated: a 10 Mbps port is as fast as a 10 Gbps one, and a switch does not run out of power.
-> - Spanning tree and the other settings of a port that only describe it (the mode of a router port, IPS/IDS) are kept with the drawing and read by nothing.
+> - The speed of a port counts for the cost of a way in [spanning tree](spanning-tree.md#tree) and for nothing else: a packet is as fast through a 10 Mbps port as through a 10 Gbps one. PoE is not simulated: a switch does not run out of power.
+> - The settings of a port that only describe it (the mode of a router port, IPS/IDS) are kept with the drawing and read by nothing.
 > - A port belongs to one cable. A device with more cables than ports leaves the extra cables with no port, and the engine then skips the per-port rules on them, with a note.
-> - A MAC address is for show: nothing is learned or filtered by it.
+> - The MAC address of a card is for show: nothing is learned or filtered by it. The one of a switch is its identity in [spanning tree](spanning-tree.md#tree).

@@ -5,6 +5,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { BLOCKED_MARK, blockedBarAt, blockedBars } from './blockedMark';
+import { DEVICE_METRICS, cableEnd, deviceHeight } from './deviceGeometry';
 
 const near = (value: number, expected: number) => expect(value).toBeCloseTo(expected, 5);
 
@@ -28,6 +29,17 @@ describe('blockedBarAt', () => {
     expect(BLOCKED_MARK.half * 2).toBeGreaterThan(4 + 2);
   });
 
+  it('is out of the frame of a switch, which would take the pointer in its place', () => {
+    const height = deviceHeight(true);
+    const inside = [
+      cableEnd('switch', 'left', height).x,
+      DEVICE_METRICS.width - cableEnd('switch', 'right', height).x,
+      cableEnd('switch', 'top', height).y,
+      height - cableEnd('switch', 'bottom', height).y,
+    ];
+    for (const way of inside) expect(BLOCKED_MARK.distance).toBeGreaterThan(way + BLOCKED_MARK.width);
+  });
+
   it('stands across a cable that goes up or down too', () => {
     const bar = blockedBarAt('M 10,0L 10,200', 'source');
     near(bar!.x, 10);
@@ -37,7 +49,7 @@ describe('blockedBarAt', () => {
   });
 
   it('follows the cable round its corners: the way in is measured along it', () => {
-    // 20 down, a rounded corner, then across: 26 in from the source is past the corner
+    // 20 down, a rounded corner, then across: the bar of the source is past the corner
     const path = 'M 0,0L 0,20Q 0,30 10,30L 100,30';
     const bar = blockedBarAt(path, 'source')!;
     expect(bar.y).toBeGreaterThan(20);

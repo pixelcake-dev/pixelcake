@@ -91,7 +91,7 @@ The engine carries a packet the way the network would. At every device that hand
 
 1. **Routing.** The device looks the destination up in its routing table: a network one of its interfaces is in, a static route, or its default gateway. The most specific entry wins. No entry, no way: "no route", "no default gateway".
 2. **Filtering.** A firewall in transit applies its rules top to bottom; the first that matches decides. When none matches, the zone policy does: a new flow towards a more trusted zone is denied. A firewall lets through the reply to a flow it allowed itself; a reply that comes back by another way is a new flow to the firewalls its request did not cross. A router can carry rules too, its access list, without zones; as on real routers, once it has one, what no rule allows is blocked. So does a firewall with a rule where it cannot tell the zone of a side: a cable not attached to a port, or a port in no zone.
-3. **Delivery.** The packet goes to the next address across switches, VLAN by VLAN: a switch port is an access port in one VLAN or a trunk carrying several, and once a switch has a VLAN on any port the ports nobody touched are in VLAN 1, as on real hardware. The shortest path that works is taken, so a port that is down is gone round when the drawing offers another way.
+3. **Delivery.** The packet goes to the next address across switches, VLAN by VLAN: a switch port is an access port in one VLAN or a trunk carrying several, and once a switch has a VLAN on any port the ports nobody touched are in VLAN 1, as on real hardware. Spanning tree blocks the ports that would close a ring of switches, and the shortest path that works is taken: a port that is down is gone round when the drawing offers another way.
 
 A routing loop, a next hop nobody has, a trunk towards a device that expects no tag: each stops the packet with its own explanation. An address on two devices that can meet is in conflict, as when a machine is cloned: the board marks both devices, and a question to that address or from it says so instead of answering.
 
@@ -131,7 +131,7 @@ Lookup failed: Remote-Customer has no DNS server: it cannot look up portal.compa
 In presentation mode a click on a device or on a cable, then “Simulate a failure”, treats it as broken. The drawing is not edited: the failure is a list handed to the engine next to the network, and it is gone when the presentation ends. The question on screen is asked again at once.
 
 - A device that is down sends and takes nothing; a cable that is cut carries nothing. The reason of a failed answer names them: `SW-Core is down`, `link R-HQ–R-Branch is down`.
-- Between switches the engine takes the shortest path that still works, so a ring or a second cable carries the traffic.
+- Between switches closed in a ring spanning tree blocks a port, and the board marks it. Break a cable or a switch of the ring and the port opens: the traffic goes the other way round, and a note says how long that takes on a real network.
 - A router, or a host with two network cards, stops using a route when the interface it leaves by has no working cable left (cut, the device at the other end down, or the port at the other end switched off), and takes the next route for that destination: a backup route written after the main one. The answer says so in a note.
 - The panel then counts, over every pair of end devices: how many exchanges stop, how many take another path, how many do not change. A click on one of them asks that question.
 
@@ -160,7 +160,7 @@ Opened from a presentation (the “Export image” button on its bar), it shows 
 - **A backup route takes over only when the line is seen to be down.** That is, when the interface of the main route has no working cable left: cut, the device at the other end down, or the port at the other end switched off. A next hop that dies behind a switch is not noticed, as with a plain static route on real hardware, and the traffic is lost there. A host has one gateway per network card: there is no gateway redundancy protocol.
 - **Simulated failures are not saved.** They belong to the presentation and are gone when it ends.
 - **Firewall rules know four services**: ping, web, email and DNS. There are no port numbers, and traffic addressed to the firewall itself is not filtered.
-- **Spanning tree is not simulated.** A drawing with redundant links is walked without loops, but no port is blocked.
+- **Spanning tree is one tree for all the VLANs**, as it is once it has settled. There is no tree for each VLAN (PVST+, MST), no cost or priority written on a port, and no link aggregation: of two cables between the same two switches, one is blocked.
 - **NAT is by service, not by port number.** A port forward is "this service, arriving on this port": there are no TCP or UDP port numbers, and two flows never compete for a translation. A server reached from inside at its published address is not treated apart, and a device behind two layers of NAT is found by name only through the first.
 - **A DHCP lease is worked out, not negotiated.** It depends on the drawing alone: there are no lease times, no renewal and no reservations, so the addresses follow the drawing: putting on DHCP a device that was drawn before the others moves the addresses of those after it. A server gives addresses to its own network only (no relay through a router), and a router or firewall port cannot take its own address from DHCP. A simulated failure does not take an address away.
 - **DNS is one server, asked every time.** A network card names one DNS server: there is no second one to fall back on. A server answers only for the names written on it: it does not pass a question on to another server, and a public DNS server that is not in the drawing is nobody. Nothing is cached, so every question that uses a name looks it up again. There is no reverse lookup, and there are no aliases or wildcards. Names are for the terminal: the simulation panel and the presentation choose devices from menus.
@@ -225,7 +225,7 @@ Today the first two exist in a basic form and the third is only a sketch. The st
 
 ## What is next
 
-1. In the engine: spanning tree.
+1. In the engine: router sub-interfaces (a router on a stick), and ICMP messages with a real traceroute.
 
 ## Contributing
 

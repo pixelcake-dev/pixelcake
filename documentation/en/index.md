@@ -16,7 +16,7 @@ PixelCake is a designer for small networks that runs in the browser. You draw th
 ## The sections {#sections}
 
 - [Getting started](getting-started/what-is-pixelcake.md): what the app is, a first network, the interface, languages and themes, saving and opening files.
-- [Building a network](building/devices.md): devices, ports and network cards, cables, addresses, VLANs, areas, notes, bulk add, automatic layout, templates.
+- [Building a network](building/devices.md): devices, ports and network cards, cables, addresses, VLANs, spanning tree, areas, notes, bulk add, automatic layout, templates.
 - [Services and security](services/routes.md): static and backup routes, firewall zones and rules, NAT and port forwards, DHCP, DNS.
 - [Asking the network](asking/simulation-panel.md): the simulation panel, how the engine decides, presentation mode and simulated failures, exporting an image.
 - [Terminal reference (NCL)](terminal/index.md): the commands of the terminal, group by group, and the grammar of its language.

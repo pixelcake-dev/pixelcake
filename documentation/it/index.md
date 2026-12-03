@@ -16,7 +16,7 @@ PixelCake è un ambiente per progettare piccole reti, e funziona nel browser. Di
 ## Le sezioni {#sections}
 
 - [Per cominciare](getting-started/what-is-pixelcake.md): che cos'è l'app, una prima rete, l'interfaccia, lingue e temi, salvare e aprire i file.
-- [Costruire una rete](building/devices.md): dispositivi, porte e schede di rete, cavi, indirizzi, VLAN, riquadri, note, aggiunta in blocco, disposizione automatica, template.
+- [Costruire una rete](building/devices.md): dispositivi, porte e schede di rete, cavi, indirizzi, VLAN, spanning tree, riquadri, note, aggiunta in blocco, disposizione automatica, template.
 - [Servizi e sicurezza](services/routes.md): rotte statiche e di riserva, zone e regole del firewall, NAT e inoltri, DHCP, DNS.
 - [Interrogare la rete](asking/simulation-panel.md): il pannello della simulazione, come decide il motore, la presentazione e i guasti simulati, esportare un'immagine.
 - [Il terminale (NCL)](terminal/index.md): i comandi del terminale, gruppo per gruppo, e la grammatica del suo linguaggio.

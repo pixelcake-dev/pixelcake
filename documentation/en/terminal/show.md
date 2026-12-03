@@ -424,7 +424,7 @@ Of the whole drawing, the answer has three parts. First the roots, one for each 
 | `TOWARDS` | What is at the other end of the cable: the device and its interface |
 | `ROLE` | `root` (the way to the root), `designated` (it carries the traffic of its cable towards the root), `alternate` (blocked: another switch carries the cable), `backup` (blocked: another port of the same switch carries it) |
 | `STATE` | `forwarding` for a root and a designated port, `blocked` for the others: a blocked port neither sends nor receives |
-| `COST` | The cost of the port, from the speed of its link: 20000 for 1 Gbps, 200000 for 100 Mbps, 2000 for 10 Gbps |
+| `COST` | Only when one switch is named: the cost of the port, from the speed of its link: 20000 for 1 Gbps, 200000 for 100 Mbps, 2000 for 10 Gbps |
 
 Under the tables come the switches where spanning tree is off, the switches that are down, and the storms with their reason. The two sites of this sample are two separate parts, so there are two roots. SW-Floor-2 has a port blocked: the cable between the two floors is not needed while both reach SW-Core.
 
@@ -434,25 +434,25 @@ SPANNING TREE — one tree for all the VLANs
   SW-Core and SW-Branch are the roots; 1 port is blocked
   root SW-Core: priority 4096, MAC 02:00:00:00:00:01, 3 switches
   root SW-Branch: priority 32768, MAC 02:00:00:00:00:04, 1 switch
-SWITCH               PRIORITY  MAC                ROOT COST  ROOT PORT
-SW-Core              4096      02:00:00:00:00:01  0          -
-SW-Floor-1           32768     02:00:00:00:00:02  20000      port 8
-SW-Floor-2           32768     02:00:00:00:00:03  20000      port 8
-SW-Branch            32768     02:00:00:00:00:04  0          -
-SWITCH               PORT     TOWARDS                      ROLE        STATE       COST
-SW-Core              port 1   Srv-File (eth0)              designated  forwarding  20000
-                     port 6   SW-Floor-1 (port 8)          designated  forwarding  20000
-                     port 7   SW-Floor-2 (port 8)          designated  forwarding  20000
-                     port 8   R-HQ (port 1)                designated  forwarding  20000
-SW-Floor-1           port 1   PC-HQ-1 (eth0)               designated  forwarding  20000
-                     port 7   SW-Floor-2 (port 7)          designated  forwarding  20000
-                     port 8   SW-Core (port 6)             root        forwarding  20000
-SW-Floor-2           port 1   PC-HQ-2 (eth0)               designated  forwarding  20000
-                     port 7   SW-Floor-1 (port 7)          alternate   blocked     20000
-                     port 8   SW-Core (port 7)             root        forwarding  20000
-SW-Branch            port 1   PC-Branch-1 (eth0)           designated  forwarding  20000
-                     port 2   PC-Branch-2 (eth0)           designated  forwarding  20000
-                     port 8   R-Branch (port 1)            designated  forwarding  20000
+SWITCH      PRIORITY  MAC                ROOT COST  ROOT PORT
+SW-Core     4096      02:00:00:00:00:01  0          -
+SW-Floor-1  32768     02:00:00:00:00:02  20000      port 8
+SW-Floor-2  32768     02:00:00:00:00:03  20000      port 8
+SW-Branch   32768     02:00:00:00:00:04  0          -
+SWITCH      PORT    TOWARDS              ROLE        STATE
+SW-Core     port 1  Srv-File (eth0)      designated  forwarding
+            port 6  SW-Floor-1 (port 8)  designated  forwarding
+            port 7  SW-Floor-2 (port 8)  designated  forwarding
+            port 8  R-HQ (port 1)        designated  forwarding
+SW-Floor-1  port 1  PC-HQ-1 (eth0)       designated  forwarding
+            port 7  SW-Floor-2 (port 7)  designated  forwarding
+            port 8  SW-Core (port 6)     root        forwarding
+SW-Floor-2  port 1  PC-HQ-2 (eth0)       designated  forwarding
+            port 7  SW-Floor-1 (port 7)  alternate   blocked
+            port 8  SW-Core (port 7)     root        forwarding
+SW-Branch   port 1  PC-Branch-1 (eth0)   designated  forwarding
+            port 2  PC-Branch-2 (eth0)   designated  forwarding
+            port 8  R-Branch (port 1)    designated  forwarding
 ```
 
 With a switch, only that switch: where its way to the root goes, and its ports. `show stp` and `show spanning tree` are the same command.
@@ -461,10 +461,10 @@ With a switch, only that switch: where its way to the root goes, and its ports. 
 pixelcake> show spanning-tree on SW-Floor-2
 SW-Floor-2 — priority 32768, MAC 02:00:00:00:00:03
   root SW-Core, cost 20000 through port 8
-  PORT     TOWARDS                      ROLE        STATE       COST
-  port 1   PC-HQ-2 (eth0)               designated  forwarding  20000
-  port 7   SW-Floor-1 (port 7)          alternate   blocked     20000
-  port 8   SW-Core (port 7)             root        forwarding  20000
+  PORT    TOWARDS              ROLE        STATE       COST
+  port 1  PC-HQ-2 (eth0)       designated  forwarding  20000
+  port 7  SW-Floor-1 (port 7)  alternate   blocked     20000
+  port 8  SW-Core (port 7)     root        forwarding  20000
 ```
 
 A device that is not a switch is answered with a line that says so, and a drawing with no switch says that too. A word near the command is answered with it:
@@ -491,7 +491,7 @@ pixelcake> show spanning-tree
 no switch on the drawing: spanning tree runs on switches
 ```
 
-In [presentation mode](../asking/presentation.md#failures) the tree is the one of the drawing as it is now, with its failures: a switch that is down takes no part, and a cable that is cut is not there. A port that the failures opened, blocked on the intact drawing and carrying traffic now, says so at the end of its row.
+In [presentation mode](../asking/presentation.md#failures) the tree is the one of the drawing as it is now, with its failures: a switch that is down takes no part, and a cable that is cut is not there. A port that the failures opened, blocked on the intact drawing and carrying traffic now, is named in a line under the table.
 
 ```ncl sample=two-sites presentation
 pixelcake> fail SW-Core
@@ -501,25 +501,27 @@ SPANNING TREE — one tree for all the VLANs, the drawing as it is now with its 
   SW-Floor-1 and SW-Branch are the roots; no port is blocked
   root SW-Floor-1: priority 32768, MAC 02:00:00:00:00:02, 2 switches
   root SW-Branch: priority 32768, MAC 02:00:00:00:00:04, 1 switch
-SWITCH               PRIORITY  MAC                ROOT COST  ROOT PORT
-SW-Floor-1           32768     02:00:00:00:00:02  0          -
-SW-Floor-2           32768     02:00:00:00:00:03  20000      port 7
-SW-Branch            32768     02:00:00:00:00:04  0          -
-SWITCH               PORT     TOWARDS                      ROLE        STATE       COST
-SW-Floor-1           port 1   PC-HQ-1 (eth0)               designated  forwarding  20000
-                     port 7   SW-Floor-2 (port 7)          designated  forwarding  20000
-SW-Floor-2           port 1   PC-HQ-2 (eth0)               designated  forwarding  20000
-                     port 7   SW-Floor-1 (port 7)          root        forwarding  20000  (was blocked, open because of the failures)
-SW-Branch            port 1   PC-Branch-1 (eth0)           designated  forwarding  20000
-                     port 2   PC-Branch-2 (eth0)           designated  forwarding  20000
-                     port 8   R-Branch (port 1)            designated  forwarding  20000
+SWITCH      PRIORITY  MAC                ROOT COST  ROOT PORT
+SW-Floor-1  32768     02:00:00:00:00:02  0          -
+SW-Floor-2  32768     02:00:00:00:00:03  20000      port 7
+SW-Branch   32768     02:00:00:00:00:04  0          -
+SWITCH      PORT    TOWARDS              ROLE        STATE
+SW-Floor-1  port 1  PC-HQ-1 (eth0)       designated  forwarding
+            port 7  SW-Floor-2 (port 7)  designated  forwarding
+SW-Floor-2  port 1  PC-HQ-2 (eth0)       designated  forwarding
+            port 7  SW-Floor-1 (port 7)  root        forwarding
+SW-Branch   port 1  PC-Branch-1 (eth0)   designated  forwarding
+            port 2  PC-Branch-2 (eth0)   designated  forwarding
+            port 8  R-Branch (port 1)    designated  forwarding
+  port 7 on SW-Floor-2 was blocked, and the failures opened it
   down: SW-Core
 pixelcake> show spanning-tree on SW-Floor-2
 SW-Floor-2 — priority 32768, MAC 02:00:00:00:00:03
   root SW-Floor-1, cost 20000 through port 7
-  PORT     TOWARDS                      ROLE        STATE       COST
-  port 1   PC-HQ-2 (eth0)               designated  forwarding  20000
-  port 7   SW-Floor-1 (port 7)          root        forwarding  20000  (was blocked, open because of the failures)
+  PORT    TOWARDS              ROLE        STATE       COST
+  port 1  PC-HQ-2 (eth0)       designated  forwarding  20000
+  port 7  SW-Floor-1 (port 7)  root        forwarding  20000
+  port 7 on SW-Floor-2 was blocked, and the failures opened it
 ```
 
 When no switch of a loop has spanning tree on, nothing blocks it. The loop is a broadcast storm, and the answer names it, as the reason of every exchange that goes through it:
@@ -539,12 +541,12 @@ pixelcake> show spanning-tree
 SPANNING TREE — one tree for all the VLANs
   SW-Branch is the root; no port is blocked
   root SW-Branch: priority 32768, MAC 02:00:00:00:00:04, 1 switch
-SWITCH               PRIORITY  MAC                ROOT COST  ROOT PORT
-SW-Branch            32768     02:00:00:00:00:04  0          -
-SWITCH               PORT     TOWARDS                      ROLE        STATE       COST
-SW-Branch            port 1   PC-Branch-1 (eth0)           designated  forwarding  20000
-                     port 2   PC-Branch-2 (eth0)           designated  forwarding  20000
-                     port 8   R-Branch (port 1)            designated  forwarding  20000
+SWITCH     PRIORITY  MAC                ROOT COST  ROOT PORT
+SW-Branch  32768     02:00:00:00:00:04  0          -
+SWITCH     PORT    TOWARDS             ROLE        STATE
+SW-Branch  port 1  PC-Branch-1 (eth0)  designated  forwarding
+           port 2  PC-Branch-2 (eth0)  designated  forwarding
+           port 8  R-Branch (port 1)   designated  forwarding
   spanning tree is off on SW-Core, SW-Floor-1, SW-Floor-2: none of their ports is blocked
   loop without spanning tree: broadcast storm on SW-Core, SW-Floor-1, SW-Floor-2
 ```
