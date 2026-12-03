@@ -5,7 +5,7 @@ All notable changes to PixelCake project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.9.5] - 2026-12-03
 
 Spanning tree: in a ring of switches a port is blocked and the board marks it, a failure opens it, and a ring where it is turned off everywhere is a broadcast storm.
 
@@ -24,7 +24,7 @@ Spanning tree: in a ring of switches a port is blocked and the board marks it, a
 - In the sample of the two sites SW-Core has bridge priority 4096, so it is the root, and the port of SW-Floor-2 towards SW-Floor-1 is blocked. Traffic between the two PCs of the head office goes through SW-Core.
 - Spanning tree turned off in the window of a switch is saved as off, with its mode and its priority; until now it was thrown away. A switch whose setting nobody changed saves nothing.
 - The old fields of a cable `stpPortState` and `stpPortPriority`, which no window showed and nothing read, are still read and written back, and used by nothing: the state is worked out.
-- The figures of the two sites in the documentation show the blocked port.
+- The figures, the video and the pictures of the two sites, in the README and in the documentation, show the blocked port.
 
 ### Not simulated
 - A tree for each VLAN (PVST+, MST: the mode is kept and changes nothing), costs and priorities written on a port, BPDU guard, root guard and edge ports, link aggregation, the steps of the convergence.
