@@ -20,6 +20,7 @@ import {
   nextCanvasId,
 } from '@/utils/projectFile';
 import { safeJSONStorage } from '@/utils/safeStorage';
+import { fillSwitchMacs } from '@/utils/switchMac';
 import { getT } from '@/i18n';
 import { useNetworkStore } from './networkStore';
 import { useSimulationStore } from './simulationStore';
@@ -110,7 +111,12 @@ function isStoredCanvas(value: unknown): value is StoredCanvas {
 /** The project found in localStorage, or null when it cannot be used */
 function readPersistedProject(value: unknown): PersistedProjectState | null {
   if (!isRecord(value) || !Array.isArray(value.canvases)) return null;
-  const canvases = value.canvases.filter(isStoredCanvas);
+  // (a canvas stored before switches had an address gets them, as when it is
+  // switched to: it is not an edit)
+  const canvases = value.canvases.filter(isStoredCanvas).map(canvas => {
+    const devices = fillSwitchMacs(canvas.devices);
+    return devices === canvas.devices ? canvas : { ...canvas, devices };
+  });
   if (canvases.length === 0) return null;
   const activeCanvasId = canvases.some(canvas => canvas.id === value.activeCanvasId)
     ? (value.activeCanvasId as string)

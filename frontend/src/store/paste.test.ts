@@ -15,6 +15,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { useNetworkStore } from './networkStore';
 import { addressConflicts, resolveDhcp } from '@/engine';
+import { pasteClipboard } from '@/utils/pasteDevices';
 import { device, host, link, nic, port, switchWith } from '@/test/networkFixtures';
 import type { CanvasArea, NetworkDevice } from '@/types';
 
@@ -100,6 +101,51 @@ describe('the name of a pasted device', () => {
     copyPaste(['Reception']);
 
     expect(labels()).toEqual(['Reception', 'Reception-1']);
+  });
+});
+
+describe('the address of a pasted switch', () => {
+  it('is an address of its own: not the original one, and not one a switch or a card of the board has', () => {
+    draw([
+      switchWith('SW-1', [port(1)], { mac: '02:00:00:00:00:01' }),
+      switchWith('SW-2', [port(1)], { mac: '02:00:00:00:00:02' }),
+      pc('PC-1', '192.168.1.2'),
+    ]);
+
+    copyPaste(['SW-1', 'SW-2']);
+
+    const pasted = store().devices.slice(3);
+    expect(pasted).toHaveLength(2);
+    const before = new Set(['02:00:00:00:00:01', '02:00:00:00:00:02', '02:AA:AA:AA:AA:01']);
+    for (const copy of pasted) {
+      expect(copy.mac).toMatch(MAC);
+      expect(before.has(copy.mac!)).toBe(false);
+    }
+    expect(pasted[0].mac).not.toBe(pasted[1].mac);
+    // the originals keep theirs
+    expect(named('SW-1').mac).toBe('02:00:00:00:00:01');
+    expect(named('SW-2').mac).toBe('02:00:00:00:00:02');
+  });
+
+  it('is asked again while the generator gives one in use, whichever way it is written', () => {
+    draw([switchWith('SW-1', [port(1)], { mac: '02-00-00-00-00-01' }), pc('PC-1', '192.168.1.2')]);
+    store().selectMultipleDevices(['SW-1']);
+    store().copySelection();
+    const answers = ['02:00:00:00:00:01', '02:AA:AA:AA:AA:01', '02:00:00:00:00:09'];
+    let index = 0;
+    const board = { devices: store().devices, deviceCounter: 2, connectionCounter: 0, areas: [] } as Parameters<typeof pasteClipboard>[1];
+
+    const made = pasteClipboard(store().clipboard!, board, () => answers[index++]);
+
+    expect(made.devices[0].mac).toBe('02:00:00:00:00:09');
+  });
+
+  it('a device that is not a switch is given none', () => {
+    draw([pc('PC-1', '192.168.1.2')]);
+
+    copyPaste(['PC-1']);
+
+    expect(store().devices[1].mac).toBeUndefined();
   });
 });
 

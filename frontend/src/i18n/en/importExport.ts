@@ -80,6 +80,8 @@ export const importExport: Dictionary['importExport'] = {
     deviceNotValid: (number: number) => `Device ${number}: invalid format, ignored`,
     deviceAddressNotValid: (deviceName: string, address: string) =>
       `${deviceName}: invalid IP address "${address}"`,
+    deviceMacNotValid: (deviceName: string, address: string) =>
+      `${deviceName}: invalid MAC address "${address}", left out`,
     portAddressNotValid: (portId: number, address: string) =>
       `Port ${portId}: invalid IP address "${address}"`,
     portVlanOutOfRange: (portId: number, values: string) =>

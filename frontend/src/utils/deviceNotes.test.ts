@@ -80,7 +80,7 @@ describe('the note of a device in a project file', () => {
   it('comes back as it was saved, written after the position of the device in the building', () => {
     const devices = [
       host('dev-0', '192.168.1.10', '', { vendor: 'HP', location: 'Piano 1', notes: NOTE }),
-      switchWith('dev-1', [port(1)], { notes: 'una riga' }),
+      switchWith('dev-1', [port(1)], { notes: 'una riga', mac: '02:00:00:00:00:A1' }),
       host('dev-2', '192.168.1.11'),
     ];
     const text = serializeProject(projectOf(devices));

@@ -33,7 +33,7 @@ function lab(): Topology {
           port(7, { portType: 'access', vlan: 10 }),
           port(8, { portType: 'access', vlan: 20 }),
         ],
-        { label: 'SW-1', vlan: [10, 20] }
+        { label: 'SW-1', vlan: [10, 20], mac: '02:00:00:00:00:A1' }
       ),
       device({
         id: 'r1',

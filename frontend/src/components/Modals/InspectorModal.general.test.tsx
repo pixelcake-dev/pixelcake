@@ -179,13 +179,13 @@ describe('InspectorModal — the first screen of a switch', () => {
     expect(tabNames()[1]).toMatch(/^Porte \(\d+\)$/);
     expect(sections()).toEqual(['Identità', 'Rete', 'VLAN', 'Porte', 'Spanning tree']);
     expect(within(section('Rete')).getByLabelText('Indirizzo IP')).toHaveValue(device('SW-Office').ip);
-    expect(within(section('Spanning tree')).getByLabelText('STP attivo')).not.toBeChecked();
+    // (a switch with no setting takes part: the box is on)
+    expect(within(section('Spanning tree')).getByLabelText('STP attivo')).toBeChecked();
     expect(section('Spanning tree')).toHaveTextContent('il motore non lo simula');
   });
 
   it('the bridge priority goes from 0 to 61440 in steps of 4096, and nothing else is kept', () => {
     openInspector('SW-Office');
-    fireEvent.click(within(section('Spanning tree')).getByLabelText('STP attivo'));
     const field = () => within(section('Spanning tree')).getByLabelText('Priorità del bridge');
     expect(field()).toHaveAttribute('min', '0');
     expect(field()).toHaveAttribute('max', '61440');
@@ -216,6 +216,51 @@ describe('InspectorModal — the first screen of a switch', () => {
     fireEvent.change(field(), { target: { value: '' } });
     save();
     expect(device('SW-Office').stp?.priority).toBe(32768);
+  });
+
+  describe('spanning tree on or off', () => {
+    const box = () => within(section('Spanning tree')).getByLabelText('STP attivo');
+    const priority = () => within(section('Spanning tree')).getByLabelText('Priorità del bridge');
+
+    it('a switch that never had the setting still has none after its window is opened and saved', () => {
+      expect(device('SW-Office').stp).toBeUndefined();
+      openInspector('SW-Office');
+      save();
+      expect(device('SW-Office').stp).toBeUndefined();
+      expect('stp' in device('SW-Office') && device('SW-Office').stp !== undefined).toBe(false);
+    });
+
+    it('off is kept as off, with the mode and the priority, and shows off when opened again', () => {
+      openInspector('SW-Office');
+      fireEvent.change(priority(), { target: { value: '8192' } });
+      fireEvent.click(box());
+      save();
+      expect(device('SW-Office').stp).toEqual({ enabled: false, mode: 'RSTP', priority: 8192 });
+
+      openInspector('SW-Office');
+      expect(box()).not.toBeChecked();
+      expect(priority()).toHaveValue(8192);
+      // saved as it is: still off, still 8192
+      save();
+      expect(device('SW-Office').stp).toEqual({ enabled: false, mode: 'RSTP', priority: 8192 });
+    });
+
+    it('turned off and on again at the defaults is no setting at all, for a switch that had none', () => {
+      openInspector('SW-Office');
+      fireEvent.click(box());
+      fireEvent.click(box());
+      save();
+      expect(device('SW-Office').stp).toBeUndefined();
+    });
+
+    it('a switch that had a setting keeps one: on at the defaults is written as it is', () => {
+      store().updateDevice(device('SW-Office').id, { stp: { enabled: false, mode: 'STP', priority: 4096 } });
+      openInspector('SW-Office');
+      expect(box()).not.toBeChecked();
+      fireEvent.click(box());
+      save();
+      expect(device('SW-Office').stp).toEqual({ enabled: true, mode: 'STP', priority: 4096 });
+    });
   });
 
   it('with no VLAN on its ports says they are one network, and counts them', () => {

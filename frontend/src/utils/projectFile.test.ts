@@ -68,6 +68,7 @@ const officeDevices: NetworkDevice[] = [
     position: { x: 200, y: 120.5 },
     vlan: [10, 20],
     stp: { enabled: true, mode: 'RSTP', priority: 4096 },
+    mac: '02:00:00:00:00:A1',
     portCount: 4,
     ports: switchPorts(),
   },
@@ -821,6 +822,8 @@ describe('project file', () => {
           subnet: '',
           gateway: '',
           position: { x: 0, y: 0 },
+          // (a switch with no address is given the first of the series)
+          mac: '02:00:00:00:00:01',
           ports: [{ id: 1, enabled: true }],
         },
       ]);

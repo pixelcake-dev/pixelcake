@@ -24,6 +24,7 @@ import { tidyNotes } from '@/utils/deviceNotes';
 import { getT } from '@/i18n';
 import { isNameTaken, newDeviceName } from '@/utils/newDevice';
 import { readAreas } from '@/utils/canvasAreas';
+import { fillSwitchMacs, normalizeMac } from '@/utils/switchMac';
 import { isLinkDelay, isLinkLength, isLinkMedium } from '@/engine/latency';
 
 export interface ImportResult {
@@ -453,7 +454,14 @@ export function parseYamlTopology(content: string): ImportResult {
       device.vlan = valid;
     }
 
-    // STP
+    // The address of a switch (a drawing without one is given it at the end)
+    if (d.mac !== undefined && d.mac !== null) {
+      const mac = normalizeMac(d.mac);
+      if (mac) device.mac = mac;
+      else warnings.push(words().deviceMacNotValid(name, String(d.mac)));
+    }
+
+    // STP (`enabled: false` is off, and keeps its mode and priority)
     if (d.stp && typeof d.stp === 'object') {
       const stp = d.stp as Record<string, unknown>;
       device.stp = {
@@ -588,5 +596,6 @@ export function parseYamlTopology(content: string): ImportResult {
   });
   const { areas } = readAreas(drawable);
 
-  return { devices, connections, areas, warnings };
+  // A file written before switches had an address gives each one when it is read
+  return { devices: fillSwitchMacs(devices), connections, areas, warnings };
 }

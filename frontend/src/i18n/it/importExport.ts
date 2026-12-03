@@ -79,6 +79,8 @@ export const importExport = {
     deviceNotValid: (number: number) => `Dispositivo ${number}: formato non valido, ignorato`,
     deviceAddressNotValid: (deviceName: string, address: string) =>
       `${deviceName}: IP "${address}" non valido`,
+    deviceMacNotValid: (deviceName: string, address: string) =>
+      `${deviceName}: MAC "${address}" non valido, non importato`,
     portAddressNotValid: (portId: number, address: string) => `Porta ${portId}: IP "${address}" non valido`,
     portVlanOutOfRange: (portId: number, values: string) =>
       `Porta ${portId}: VLAN ${values} fuori intervallo (1–4094), non importata`,
