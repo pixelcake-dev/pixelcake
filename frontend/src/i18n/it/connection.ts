@@ -16,6 +16,24 @@ export const connection = {
       "estremità assegnate a un'interfaccia.",
   },
 
+  /** The ports of switches that take part in spanning tree, as the drawing is saved: read only */
+  stp: {
+    legend: 'Spanning tree',
+    /** Label of an end: its port on its switch */
+    end: (device: string, port: number | undefined) =>
+      port === undefined ? `Porta di ${device}` : `Porta ${port} di ${device}`,
+    forwarding: 'Inoltra',
+    blocked: 'Bloccata',
+    roles: {
+      root: 'porta verso la radice',
+      designated: 'porta designata',
+      alternate: 'porta alternativa, un altro switch porta questo cavo',
+      backup: "porta di riserva, un'altra porta dello stesso switch porta questo cavo",
+    },
+    /** Under the list */
+    note: 'Lo decide lo spanning tree: cambia se cambia il disegno o se qualcosa si guasta.',
+  },
+
   type: 'Tipo di connessione',
   noType: 'Nessuno (predefinito)',
   colourPreview: 'Anteprima del colore',

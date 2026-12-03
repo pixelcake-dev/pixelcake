@@ -175,6 +175,9 @@ const FROM_TWO = new Set([
 const ONLY_WRITTEN_OUT = new Set([
   'presentation.list|items',
   'presentation.comparison.anotherWayThrough|devices',
+  // «(SW-1, SW-2)»: the names of the switches of a loop
+  'inspector.general.stp.storm|devices',
+  'inspector.general.stp.stormReaches|devices',
 ]);
 
 /**

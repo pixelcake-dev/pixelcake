@@ -30,10 +30,12 @@ import { useUIStore } from '@/store/uiStore';
 import { useNetworkStore } from '@/store/networkStore';
 import { useTemplateStore } from '@/store/templateStore';
 import { generateMacAddress } from '@/utils/ipHelpers';
+import { portNumberOf, useSpanningTree } from '@/utils/useSpanningTree';
 import { isNameTaken } from '@/utils/newDevice';
 import {
   addressConflicts,
   interfaceLinks,
+  runsSpanningTree,
   isL3Capable,
   leaseOf,
   listInterfaces,
@@ -109,6 +111,8 @@ const InspectorModal = () => {
   const devices = useNetworkStore((state) => state.devices);
   const connections = useNetworkStore((state) => state.connections);
   const templates = useTemplateStore((state) => state.templates);
+  // Spanning tree of the drawing as it is saved (what the form holds does not count)
+  const tree = useSpanningTree();
 
   // Device Identity
   const [name, setName] = useState('');
@@ -400,6 +404,27 @@ const InspectorModal = () => {
   // Spanning tree is a matter of switches: a router or a firewall is not asked about it
   const showStp = supportsSTP && isSwitch;
 
+  // Where the switch stands in the tree, in the drawing as it is saved
+  const savedDevice = devices.find((d) => d.id === inspectorDevice.id);
+  const inTree = tree.switches.get(inspectorDevice.id);
+  const general = t.inspector.general;
+  const stpRole = !inTree
+    ? savedDevice && runsSpanningTree(savedDevice)
+      ? general.stp.notTakingDown
+      : general.stp.notTaking
+    : inTree.rootPort
+      ? general.stp.towardsRoot(portNumberOf(inTree.rootPort, inTree.device))
+      : general.stp.root;
+  const stpRoot = inTree && inTree.rootPort ? inTree.root.label : '';
+  const stormOf =
+    tree.storms.find((storm) => storm.devices.some((d) => d.id === inspectorDevice.id)) ??
+    tree.stormed.get(inspectorDevice.id)?.values().next().value?.storm;
+  const stormText = !stormOf
+    ? ''
+    : stormOf.devices.some((d) => d.id === inspectorDevice.id)
+      ? general.stp.storm(stormOf.devices.map((d) => d.label))
+      : general.stp.stormReaches(stormOf.devices.map((d) => d.label));
+
   // DHCP in the drawing with this device as it is in the form, unsaved edits
   // included: what its cards are leased, what its pools give out. Ports and
   // cards are read as they would be kept (what is being typed is not tidy yet)
@@ -498,8 +523,7 @@ const InspectorModal = () => {
   // The sizes the device can be made with, and the one it has
   const portCounts = [...new Set([...(template?.portOptions ?? []), ports.length])].sort((a, b) => a - b);
 
-  // The words of the first tab, of the fields it shares with ports and cards, of the tab of the ports
-  const general = t.inspector.general;
+  // The words of the fields the first tab shares with ports and cards, of the tab of the ports
   const fields = t.interfaces.fields;
   const portsTab = t.interfaces.portsTab;
   const tabNames = t.common.deviceTabs;
@@ -678,8 +702,26 @@ const InspectorModal = () => {
                   disabled={!stpEnabled}
                   hint={general.stp.bridgePriorityHint}
                 />
-                <span className={`pt-[18px] ${hintClass}`}>{general.stp.notSimulated}</span>
+                <ReadOnlyField label={general.stp.mac}>
+                  <span className="font-mono text-xs">{savedDevice?.mac || '—'}</span>
+                </ReadOnlyField>
+                <ReadOnlyField label={general.stp.role} span={2}>
+                  {stpRole}
+                </ReadOnlyField>
+                {stpRoot && (
+                  <ReadOnlyField label={general.stp.rootName} span={2}>
+                    {stpRoot}
+                  </ReadOnlyField>
+                )}
+                {stpEnabled && stpMode !== 'STP' && stpMode !== 'RSTP' && (
+                  <span className={`col-span-4 ${hintClass}`}>{general.stp.oneTree}</span>
+                )}
               </FieldRow>
+              {stormText && (
+                <div className="modal-error-box mt-2" role="status">
+                  {stormText}
+                </div>
+              )}
             </FormFieldset>
           )}
 

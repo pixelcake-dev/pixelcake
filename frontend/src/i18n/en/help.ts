@@ -235,12 +235,13 @@ export const help: Dictionary['help'] = {
         'In a presentation, a click on a device or on a cable and then “Simulate a failure” ' +
         'treats it as broken. The drawing does not change, and the failure is gone when you leave. ' +
         'The question on screen is asked again at once: if there is another path the packet takes ' +
-        'it, otherwise it stops and the panel says where. Between switches the path is the ' +
-        'shortest that works; a router moves to the backup route when the line of the main route ' +
-        'has failed. Under “Simulated failures” is the effect on the rest of the network: how many ' +
+        'it, otherwise it stops and the panel says where. Between switches the path follows ' +
+        'spanning tree: a port it blocked opens when a failure leaves no other way. A router ' +
+        'moves to the backup route when the line of the main route has failed. Under “Simulated ' +
+        'failures” is the effect on the rest of the network: how many ' +
         'exchanges between the end devices stop, how many take another path, how many do not ' +
         'change. A click on one of them shows it. The sample network “Two sites: main line and ' +
-        'backup line” is made for trying this. Spanning tree is not simulated.',
+        'backup line” is made for trying this.',
     },
     picture: {
       title: 'Export the drawing as an image',

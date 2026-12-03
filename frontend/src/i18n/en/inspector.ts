@@ -72,7 +72,21 @@ export const inspector: Dictionary['inspector'] = {
       mode: 'STP mode',
       bridgePriority: 'Bridge priority',
       bridgePriorityHint: 'From 0 to 61440 in steps of 4096 (default 32768).',
-      notSimulated: 'Spanning tree is for documentation only: the engine does not simulate it.',
+      mac: 'MAC address',
+      role: 'Role in the drawing',
+      root: 'Root',
+      towardsRoot: (port: number | undefined) =>
+        port === undefined ? 'Towards the root' : `Towards the root: port ${port}`,
+      rootName: 'Root',
+      notTaking: 'Does not take part: spanning tree is turned off.',
+      notTakingDown: 'Does not take part: the device has failed.',
+      oneTree: 'For now the mode does not change the result: there is one tree for all the VLANs.',
+      storm: (devices: string[]) =>
+        `Broadcast storm: this switch is in a loop without spanning tree (${devices.join(', ')}). ` +
+        'The VLANs involved do not get through. Turn spanning tree on for at least one of those switches.',
+      stormReaches: (devices: string[]) =>
+        `Broadcast storm: it reaches here from a loop without spanning tree (${devices.join(', ')}). ` +
+        'The VLANs involved do not get through.',
     },
   },
 

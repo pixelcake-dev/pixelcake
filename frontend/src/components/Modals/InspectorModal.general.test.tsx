@@ -181,7 +181,7 @@ describe('InspectorModal — the first screen of a switch', () => {
     expect(within(section('Rete')).getByLabelText('Indirizzo IP')).toHaveValue(device('SW-Office').ip);
     // (a switch with no setting takes part: the box is on)
     expect(within(section('Spanning tree')).getByLabelText('STP attivo')).toBeChecked();
-    expect(section('Spanning tree')).toHaveTextContent('il motore non lo simula');
+    expect(section('Spanning tree')).not.toHaveTextContent('simula');
   });
 
   it('the bridge priority goes from 0 to 61440 in steps of 4096, and nothing else is kept', () => {

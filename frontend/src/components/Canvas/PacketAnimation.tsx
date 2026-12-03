@@ -20,6 +20,7 @@ import { useNetworkStore } from '@/store/networkStore';
 import { usePresentationStore } from '@/store/presentationStore';
 import { END_PAUSE_MS, HOP_PAUSE_MS, edgeDuration, pickConnection } from '@/utils/packetTiming';
 import { DEVICE_METRICS, deviceHeight } from '@/utils/deviceGeometry';
+import { liveSpanningTree } from '@/utils/useSpanningTree';
 
 const PacketAnimation = () => {
   const reactFlowInstance = useReactFlow();
@@ -74,7 +75,9 @@ const PacketAnimation = () => {
           fromId,
           toId,
           links[i],
-          usePresentationStore.getState().failedConnections
+          // (two cables between the same two devices, one of them blocked: the packet
+          // takes the other, and never travels over the blocked one unless it is the only one)
+          [...usePresentationStore.getState().failedConnections, ...liveSpanningTree().blocked.keys()]
         );
         // A device or a cable removed while the packet travels, or the next
         // leg starting on another device (a mail fetched by its recipient):
