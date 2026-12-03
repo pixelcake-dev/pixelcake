@@ -156,8 +156,8 @@ export const presentation: Dictionary['presentation'] = {
     takeAnotherWay,
     doNotChange,
     shortestWay:
-      'The engine takes the shortest path that works; protocols such as spanning tree are not ' +
-      'simulated.',
+      'Between switches the path is the one spanning tree leaves open; elsewhere the engine ' +
+      'takes the shortest path that works.',
 
     show: (source: string, target: string) => `Show from ${source} to ${target}`,
     andMore: (count: number) => `and ${amount(count)} more`,

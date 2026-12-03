@@ -303,7 +303,7 @@ describe('PresentationPanel — what happens if this breaks', () => {
     expect(failures).toHaveTextContent('Nessuna si interrompe');
     expect(failures).toHaveTextContent("12 passano da un'altra strada");
     expect(failures).toHaveTextContent('8 non cambiano');
-    expect(failures).toHaveTextContent('spanning tree non sono simulati');
+    expect(failures).toHaveTextContent('lo spanning tree lascia aperta');
   });
 
   it('the core switch: counts what stops, device by device', async () => {

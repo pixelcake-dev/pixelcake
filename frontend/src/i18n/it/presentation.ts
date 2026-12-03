@@ -165,7 +165,7 @@ export const presentation = {
     takeAnotherWay,
     doNotChange,
     shortestWay:
-      'Il motore prende la strada più corta che funziona; protocolli come lo spanning tree non sono simulati.',
+      'Tra gli switch la strada è quella che lo spanning tree lascia aperta; altrove il motore prende la più corta che funziona.',
 
     show: (source: string, target: string) => `Mostra da ${source} a ${target}`,
     andMore: (count: number) => (count === 1 ? 'e un altro' : `e altri ${amount(count)}`),

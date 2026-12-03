@@ -10,6 +10,8 @@
  *   device. The way of the answer is not painted on the drawing: the packet
  *   shows it, and each cable lights up while the packet is on it, in the
  *   colour of its kind, as while building
+ * - A blocked port of spanning tree: a bar across the cable near that end,
+ *   always, building or presenting (a cable that is cut shows only its own mark)
  */
 
 import { useEffect, useRef } from 'react';
@@ -23,7 +25,9 @@ import type { NetworkConnection } from '@/types/network';
 import { FLOW_MODEL_COLORS } from '@/types/network';
 import { MARK_COLORS } from '@/utils/drawingImage';
 import { useT } from '@/i18n';
+import { useBlockedEnds } from '@/utils/useSpanningTree';
 import { useCableRun } from './useCableRun';
+import BlockedMarks from './BlockedMarks';
 
 /**
  * The colour of a simulated failure, readable on both themes. The picture of
@@ -67,6 +71,10 @@ const CustomEdge = ({
       data !== undefined &&
       (state.failedDevices.includes(data.source) || state.failedDevices.includes(data.target))
   );
+
+  // The ends of this cable that spanning tree blocks (a text compared by its
+  // value: the cable is drawn again only when these change)
+  const blockedEnds = useBlockedEnds(id);
 
   // Check if this is the active edge in the simulation
   const isActiveSimulationEdge = isSimulationRunning && id === currentConnectionId;
@@ -242,6 +250,9 @@ const CustomEdge = ({
           />
         </circle>
       )}
+
+      {/* A port that spanning tree blocks: not on a cut cable, which has its own mark */}
+      {!isCut && blockedEnds.length > 0 && <BlockedMarks path={edgePath} blocked={blockedEnds} />}
 
       {/* A cut cable says so where it is cut */}
       {isCut && (

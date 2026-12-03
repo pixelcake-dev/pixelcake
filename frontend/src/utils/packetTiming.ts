@@ -26,7 +26,8 @@ export function edgeDuration(distance: number, speed: number): number {
 /**
  * The cable the packet takes from `fromId` to `toId`: the one the engine
  * named when it joins the two, else the first cable between them that is not
- * cut, else the first one. None when the engine says there is none (`''`):
+ * to be avoided (cut, or blocked by spanning tree: nothing travels over it),
+ * else the first one. None when the engine says there is none (`''`):
  * the next leg of the exchange starts on another device (the recipient of a
  * mail fetches it once it is on the server), and the packet goes on from
  * there without travelling between the two.
@@ -36,7 +37,7 @@ export function pickConnection(
   fromId: string,
   toId: string,
   linkId: string | undefined,
-  cutIds: string[] = []
+  avoidIds: string[] = []
 ): NetworkConnection | undefined {
   const joins = (connection: NetworkConnection) =>
     (connection.source === fromId && connection.target === toId) ||
@@ -48,5 +49,5 @@ export function pickConnection(
     if (named && joins(named)) return named;
   }
   const between = connections.filter(joins);
-  return between.find(connection => !cutIds.includes(connection.id)) ?? between[0];
+  return between.find(connection => !avoidIds.includes(connection.id)) ?? between[0];
 }

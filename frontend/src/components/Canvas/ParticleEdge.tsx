@@ -7,6 +7,7 @@
 
 import { type EdgeProps, getSmoothStepPath } from 'reactflow';
 import CustomEdge from './CustomEdge';
+import { useBlockedEnds } from '@/utils/useSpanningTree';
 import { useCableRun } from './useCableRun';
 import type { NetworkConnection } from '@/types/network';
 
@@ -45,6 +46,9 @@ const ParticleEdge = (props: ParticleEdgeProps) => {
     ...run,
   });
 
+  // Nothing flows over a cable that spanning tree blocks at either end
+  const blocked = useBlockedEnds(id).length > 0;
+
   // Particle settings (from connection data or defaults)
   const particleCount = data?.particleCount ?? 10;
   const animationDuration = data?.particleSpeed ?? 3; // 3 seconds default
@@ -52,7 +56,7 @@ const ParticleEdge = (props: ParticleEdgeProps) => {
   const particleSize = data?.particleSize ?? 3.5; // Increased size for better visibility
 
   // Create particles with staggered animation delays for uniform distribution
-  const particles = Array.from({ length: particleCount }).map((_, index) => {
+  const particles = Array.from({ length: blocked ? 0 : particleCount }).map((_, index) => {
     // Negative delay makes animation start already in progress
     const delay = (index / particleCount) * animationDuration;
 

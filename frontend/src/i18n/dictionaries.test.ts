@@ -67,6 +67,7 @@ const SAME_IN_BOTH = new Set([
   'help.about.repository',
   'presentation.caption.failuresLine',
   // (the media of a cable that Italian names as English does)
+  'connection.stp.legend',
   'connection.cable.media.wifi',
   'connection.cable.why.medium.wifi',
   'connection.cable.why.medium.dsl',

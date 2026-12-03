@@ -25,6 +25,8 @@ import { cableFormOf, readCableForm, type CableForm } from '@/utils/linkCable';
 import { LINK_MEDIA } from '@/types/network';
 import type { ConnectionType, NetworkDevice } from '@/types/network';
 import { getT, useT, type Dictionary } from '@/i18n';
+import { portNumberOf, useSpanningTree } from '@/utils/useSpanningTree';
+import { stpPortAt, type CableEnd } from '@/engine';
 
 /** Value shown for an end that has no interface */
 const UNASSIGNED = '';
@@ -92,6 +94,8 @@ const ConnectionInspectorModal = () => {
   const updateConnection = useNetworkStore((state) => state.updateConnection);
   const devices = useNetworkStore((state) => state.devices);
   const connections = useNetworkStore((state) => state.connections);
+  // Spanning tree of the drawing as it is saved
+  const tree = useSpanningTree();
   const connectionTemplates = useTemplateStore((state) => state.connectionTemplates);
   const getConnectionTemplateByType = useTemplateStore(
     (state) => state.getConnectionTemplateByType
@@ -167,6 +171,13 @@ const ConnectionInspectorModal = () => {
   const setCableField = (field: keyof CableForm) => (value: string) =>
     setCable((form) => ({ ...form, [field]: value }));
 
+  // The ends on a switch that takes part in spanning tree: what each port does
+  const stpEnds = (['source', 'target'] as CableEnd[]).flatMap((end) => {
+    const port = stpPortAt(tree, inspectorConnection, end);
+    const device = tree.switches.get(inspectorConnection[end])?.device;
+    return port && device ? [{ end, port, device, number: portNumberOf(port, device) }] : [];
+  });
+
   const handleSave = () => {
     // (what is wrong is said under its field: nothing is saved until it is right)
     if (lengthError || delayError) return;
@@ -232,6 +243,27 @@ const ConnectionInspectorModal = () => {
             <p className="text-xs text-[var(--text-color-light)]">{t.connection.interfaces.note}</p>
           </FormContainer>
         </FormFieldset>
+
+        {/* Spanning tree: what the port of each end on a switch does, read only */}
+        {stpEnds.length > 0 && (
+          <FormFieldset legend={t.connection.stp.legend} className="mb-4">
+            <div className="flex flex-col gap-2">
+              <FieldRow>
+                {stpEnds.map(({ end, port, device, number }) => (
+                  <ReadOnlyField
+                    key={end}
+                    id={`connection-stp-${end}`}
+                    label={t.connection.stp.end(device.label, number)}
+                    span={4}
+                  >
+                    {`${port.state === 'blocked' ? t.connection.stp.blocked : t.connection.stp.forwarding}: ${t.connection.stp.roles[port.role]}`}
+                  </ReadOnlyField>
+                ))}
+              </FieldRow>
+              <p className="text-xs text-[var(--text-color-light)]">{t.connection.stp.note}</p>
+            </div>
+          </FormFieldset>
+        )}
 
         {/* The cable: what it is, how long, and the time a packet takes on it */}
         <FormFieldset legend={t.connection.cable.legend} className="mb-4">

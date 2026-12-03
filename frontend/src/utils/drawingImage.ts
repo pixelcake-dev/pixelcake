@@ -43,7 +43,9 @@ import type {
   NetworkConnection,
   NetworkDevice,
 } from '@/types/network';
+import { spanningTree, withFailures } from '@/engine';
 import { AREA_PALETTE, AREA_TINT } from '@/utils/canvasAreas';
+import { BLOCKED_MARK, blockedBars, type BlockedBar } from '@/utils/blockedMark';
 import { HAND_FONT, MARK_PALETTE } from '@/utils/canvasMarks';
 import { drawMark, markBox, textBaseline, type HandMeasure } from '@/utils/handDrawing';
 // (the few words written into the picture: plain data, read when it is drawn)
@@ -326,6 +328,8 @@ export interface SceneCable {
   label: SceneLabel | null;
   /** Where the mark of a cut cable sits */
   cutMark: Point | null;
+  /** The bars of the ports spanning tree blocks on it: none on a cut cable */
+  blocked: BlockedBar[];
 }
 
 export interface Scene {
@@ -517,6 +521,15 @@ export function layoutDrawing(input: DrawingInput): Scene {
     return { x: device.box.x + end.x, y: device.box.y + end.y };
   };
 
+  // Spanning tree of the drawing, with the failures it shows: the blocked ports
+  // are marked on the cables, as on the canvas, whatever the mode
+  const tree = spanningTree(
+    withFailures(
+      { devices: input.devices, connections: input.connections },
+      marks ? { devices: marks.failedDevices, connections: marks.failedConnections } : undefined
+    )
+  );
+
   const cables: SceneCable[] = [];
   for (const connection of input.connections) {
     const from = placed.get(connection.source);
@@ -566,6 +579,13 @@ export function layoutDrawing(input: DrawingInput): Scene {
       bounds.add(labelX + CUT_MARK_RADIUS, labelY + CUT_MARK_RADIUS);
     }
 
+    const blocked =
+      look === 'cut' ? [] : blockedBars(path, [...(tree.blocked.get(connection.id) ?? [])]);
+    for (const bar of blocked) {
+      bounds.add(bar.x1, bar.y1);
+      bounds.add(bar.x2, bar.y2);
+    }
+
     cables.push({
       id: connection.id,
       path,
@@ -574,6 +594,7 @@ export function layoutDrawing(input: DrawingInput): Scene {
       dash: dash && dash !== 'none' ? dash : null,
       label,
       cutMark: look === 'cut' ? { x: labelX, y: labelY } : null,
+      blocked,
     });
   }
 
@@ -856,6 +877,16 @@ function cableSvg(cable: SceneCable, palette: Palette): string {
   return `<path d="${cable.path}" fill="none" stroke="${style.stroke}" stroke-width="${num(style.width)}"${dash}${opacity}/>`;
 }
 
+/** The bars of the blocked ports of a cable: thin, in the neutral colour of the theme */
+function blockedSvg(cable: SceneCable, palette: Palette): string {
+  return cable.blocked
+    .map(
+      bar =>
+        `<line x1="${num(bar.x1)}" y1="${num(bar.y1)}" x2="${num(bar.x2)}" y2="${num(bar.y2)}" stroke="${palette.textLight}" stroke-width="${BLOCKED_MARK.width}"/>`
+    )
+    .join('');
+}
+
 function cableLabelSvg(cable: SceneCable, palette: Palette): string {
   if (cable.cutMark) {
     const { x, y } = cable.cutMark;
@@ -987,7 +1018,7 @@ export function renderDrawingImage(input: DrawingInput, options: ImageOptions): 
     scene.areas.length > 0
       ? `<g>${scene.areas.map(area => areaSvg(area, options.theme)).join('')}</g>`
       : '',
-    `<g>${scene.cables.map(cable => cableSvg(cable, palette)).join('')}</g>`,
+    `<g>${scene.cables.map(cable => cableSvg(cable, palette) + blockedSvg(cable, palette)).join('')}</g>`,
     `<g>${scene.cables.map(cable => cableLabelSvg(cable, palette)).join('')}</g>`,
     ...scene.devices.map(device =>
       deviceSvg(device, { palette, accents, measureText: measure, bare: Boolean(options.transparent) })

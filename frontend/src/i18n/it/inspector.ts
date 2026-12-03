@@ -71,7 +71,25 @@ export const inspector = {
       mode: 'Modalità STP',
       bridgePriority: 'Priorità del bridge',
       bridgePriorityHint: 'Da 0 a 61440 a passi di 4096 (predefinita 32768).',
-      notSimulated: 'Lo spanning tree resta come documentazione: il motore non lo simula.',
+      mac: 'Indirizzo MAC',
+      /** What the switch is in the tree of the drawing as it is saved (not as it is in the form) */
+      role: 'Ruolo nel disegno',
+      root: 'Radice',
+      towardsRoot: (port: number | undefined) =>
+        port === undefined ? 'Verso la radice' : `Verso la radice: porta ${port}`,
+      rootName: 'Radice',
+      /** The switch takes no part: it is turned off, or it is out of order (a simulated failure) */
+      notTaking: 'Non partecipa: spanning tree spento.',
+      notTakingDown: 'Non partecipa: il dispositivo è guasto.',
+      oneTree: "Per ora la modalità non cambia il risultato: l'albero è uno solo per tutte le VLAN.",
+      /** A loop where spanning tree is off on every switch: this switch is one of `devices` ... */
+      storm: (devices: string[]) =>
+        `Tempesta di broadcast: questo switch è in un anello senza spanning tree (${devices.join(', ')}). ` +
+        'Le VLAN coinvolte non passano. Accendi lo spanning tree su almeno uno di quegli switch.',
+      /** ... or the storm of a loop of `devices` reaches it */
+      stormReaches: (devices: string[]) =>
+        `Tempesta di broadcast: arriva fin qui da un anello senza spanning tree (${devices.join(', ')}). ` +
+        'Le VLAN coinvolte non passano.',
     },
   },
 

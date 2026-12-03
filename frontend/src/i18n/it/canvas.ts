@@ -30,6 +30,9 @@ export const canvas = {
   /** Presentation mode: the mark on a cable that is cut */
   cable: {
     cut: 'Guasto simulato: il cavo è interrotto',
+    /** The mark of a port that spanning tree blocks: the port is named when the end is attached to one */
+    blocked: (device: string, port?: number) =>
+      `${port === undefined ? 'Una porta' : `Porta ${port}`} di ${device}: bloccata dallo spanning tree`,
   },
 
   area: {

@@ -18,6 +18,21 @@ export const connection: Dictionary['connection'] = {
       'assigned to an interface.',
   },
 
+  stp: {
+    legend: 'Spanning tree',
+    end: (device: string, port: number | undefined) =>
+      port === undefined ? `Port of ${device}` : `Port ${port} of ${device}`,
+    forwarding: 'Forwarding',
+    blocked: 'Blocked',
+    roles: {
+      root: 'port towards the root',
+      designated: 'designated port',
+      alternate: 'alternate port, another switch carries this cable',
+      backup: 'backup port, another port of the same switch carries this cable',
+    },
+    note: 'Spanning tree decides it: it changes when the drawing changes or something fails.',
+  },
+
   type: 'Link type',
   noType: 'None (default)',
   colourPreview: 'Colour preview',

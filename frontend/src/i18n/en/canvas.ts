@@ -31,6 +31,8 @@ export const canvas: Dictionary['canvas'] = {
   /** Presentation mode: the mark on a cable that is cut */
   cable: {
     cut: 'Simulated failure: the cable is cut',
+    blocked: (device: string, port?: number) =>
+      `${port === undefined ? 'A port' : `Port ${port}`} of ${device}: blocked by spanning tree`,
   },
 
   area: {

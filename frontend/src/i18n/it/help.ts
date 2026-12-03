@@ -241,12 +241,13 @@ export const help = {
         'In presentazione, un clic su un dispositivo o su un cavo e poi «Simula un guasto» lo ' +
         "considera rotto. Il disegno non cambia, e all'uscita il guasto sparisce. La domanda sullo " +
         "schermo viene rifatta subito: se c'è un'altra strada il pacchetto la prende, altrimenti si " +
-        'ferma e il pannello dice dove. Tra switch la strada è la più corta che funziona; un router ' +
+        'ferma e il pannello dice dove. Tra switch la strada segue lo spanning tree: una porta che ' +
+        'aveva bloccato si apre quando un guasto non lascia altra via. Un router ' +
         'passa alla rotta di riserva quando la linea della rotta principale è guasta. Sotto «Guasti ' +
         "simulati» c'è l'effetto sul resto della rete: quante comunicazioni tra i dispositivi finali " +
         "si interrompono, quante passano da un'altra strada, quante non cambiano. Un clic su una di " +
         'esse la mostra. La rete di esempio «Due sedi: linea principale e di riserva» è fatta per ' +
-        'provarlo. Lo spanning tree non è simulato.',
+        'provarlo.',
     },
     picture: {
       title: 'Esporta il disegno come immagine',
