@@ -73,6 +73,11 @@ import {
   isLinkDelay,
   LINK_DELAY_MAX_MS,
   MEDIUM_WORDS,
+  spanningTree,
+  openedEnds,
+  stormReason,
+  hasFailures,
+  isDeviceDown,
 } from '@/engine';
 import type {
   LinkDelay,
@@ -83,12 +88,16 @@ import type {
   FlowResult,
   DhcpPoolState,
   DhcpResolution,
+  CableEnd,
+  SpanningTree,
+  StpPort,
 } from '@/engine';
 import { isValidIP } from '@/utils/ipHelpers';
+import { BRIDGE_PRIORITY_DEFAULT, BRIDGE_PRIORITY_MAX, BRIDGE_PRIORITY_STEP } from '@/utils/bridgePriority';
 import { liveTopology } from '@/utils/liveTopology';
 import { parse } from './parser';
 import { NCL_VERSION } from './types';
-import type { Command, FailureTarget, InterfaceSetting, LinkSetting, TerminalLine, ShowTarget } from './types';
+import type { Command, FailureTarget, InterfaceSetting, LinkSetting, StpSetting, TerminalLine, ShowTarget } from './types';
 import type {
   DhcpPool,
   DnsRecord,
@@ -753,8 +762,9 @@ function showConfig(topo: Topology, d: NetworkDevice): TerminalLine[] {
     lines.push(line(`  ${index === 0 ? 'notes:   ' : '         '} ${text}`));
   });
   lines.push(line(`  vlans:    ${d.vlan && d.vlan.length > 0 ? d.vlan.join(', ') : 'none (untagged)'}`));
-  if (d.stp?.enabled) {
-    lines.push(line(`  stp:      ${d.stp.mode ?? 'STP'} priority ${d.stp.priority ?? 32768} (not simulated)`));
+  if (isSwitchLike(d)) {
+    const stp = [d.stp?.enabled === false ? 'off' : 'on', d.stp?.mode ?? 'RSTP', identityText(bridgePriorityOf(d), d.mac)];
+    lines.push(line(`  stp:      ${stp.join(', ')} — "show spanning-tree ${d.label}" for its ports`));
   }
   if (d.ports && d.ports.length > 0) {
     const enabled = d.ports.filter((p) => p.enabled).length;
@@ -1251,6 +1261,7 @@ function runShow(what: ShowTarget, deviceQuery: string | undefined, context: Ter
   }
 
   if (what === 'connections') return showConnections(topo, device);
+  if (what === 'spanning-tree') return showSpanningTree(topo, device);
   if (what === 'dhcp') return showDhcp(topo, device);
   if (what === 'dns') return showDns(topo, device);
   if (!device) return [err(`specify a device: "show ${what} <device>" — or enter a context with "use <device>"`)];
@@ -2348,6 +2359,236 @@ function runRecordRemove(
   return [ok(`${device.label}: record ${at + 1} removed — ${record.name} is ${record.address}`)];
 }
 
+/* ── spanning tree ────────────────────────────────────────────────────── */
+
+/** `priority 4096, MAC 02:00:00:00:00:01` (no MAC: the drawing gives the switch none) */
+function identityText(priority: number, mac: string | undefined): string {
+  return `priority ${priority}${mac ? `, MAC ${mac}` : ''}`;
+}
+
+/** The priority a switch has: the one saved, else the default */
+function bridgePriorityOf(d: NetworkDevice): number {
+  return d.stp?.priority ?? BRIDGE_PRIORITY_DEFAULT;
+}
+
+/** What is at the other end of the cable of a port: `SW-Floor-2 (port 7)`, `PC-1 (eth0)` */
+function towardsText(topo: Topology, port: StpPort): string {
+  const far = port.end === 'source' ? 'target' : 'source';
+  const peer = topo.devices.find((d) => d.id === port.connection[far]);
+  const iface = peer ? boundInterface(port.connection, peer, far) : undefined;
+  return `${peer?.label ?? '?'}${iface ? ` (${iface.label})` : ''}`;
+}
+
+/** The interface of a port of the tree on its own switch: `port 7`, `eth0`, or `-` for an end attached to none */
+function portText(device: NetworkDevice, port: StpPort): string {
+  return boundInterface(port.connection, device, port.end)?.label ?? '-';
+}
+
+const STP_PORT_HEADING = `${'PORT'.padEnd(8)} ${'TOWARDS'.padEnd(28)} ${'ROLE'.padEnd(11)} ${'STATE'.padEnd(11)} COST`;
+
+/** The rows of the ports of one switch; those a failure opened say so */
+function stpPortRows(
+  topo: Topology,
+  device: NetworkDevice,
+  ports: StpPort[],
+  opened: Map<string, CableEnd> | undefined
+): TerminalLine[] {
+  // (by port number, then the ends attached to none, in the order of the cables)
+  const numberOf = (port: StpPort) => {
+    const iface = boundInterface(port.connection, device, port.end);
+    return iface?.kind === 'port' ? iface.port.id : Infinity;
+  };
+  const ordered = [...ports].sort((a, b) => (numberOf(a) === numberOf(b) ? 0 : numberOf(a) < numberOf(b) ? -1 : 1));
+  return ordered.map((port) => {
+    const wasBlocked = opened?.get(port.connection.id) === port.end;
+    return line(
+      `${portText(device, port).padEnd(8)} ${towardsText(topo, port).padEnd(28)} ${port.role.padEnd(11)} ${port.state.padEnd(11)} ${port.cost}` +
+        (wasBlocked ? '  (was blocked, open because of the failures)' : ''),
+      port.state === 'blocked' ? 'muted' : 'normal'
+    );
+  });
+}
+
+/** `SW-Core is the root` / `SW-A and SW-B are the roots`, of the parts of the drawing that are joined */
+function rootsText(tree: SpanningTree): string {
+  const roots = rootNames(tree);
+  if (roots.length === 0) return 'no switch takes part';
+  return roots.length === 1 ? `${roots[0]} is the root` : `${roots.join(' and ')} are the roots`;
+}
+
+/** The roots of the tree, one for each part of the drawing that is joined */
+function rootNames(tree: SpanningTree): string[] {
+  return [...new Set([...tree.switches.values()].map((entry) => entry.root.label))];
+}
+
+/** `1 port is blocked` / `no port is blocked` */
+function blockedText(tree: SpanningTree): string {
+  let count = 0;
+  for (const ends of tree.blocked.values()) count += ends.size;
+  return count === 0 ? 'no port is blocked' : `${count} port${count === 1 ? ' is' : 's are'} blocked`;
+}
+
+/** The storms, one line each; with `only`, those that reach that switch, on the loop or beyond it */
+function stormLines(tree: SpanningTree, only?: NetworkDevice): TerminalLine[] {
+  const reaching = only && new Set([...(tree.stormed.get(only.id)?.values() ?? [])].map((hit) => hit.storm));
+  return tree.storms
+    .filter((storm) => only === undefined || storm.devices.some((d) => d.id === only.id) || reaching?.has(storm))
+    .map((storm) => err(`  ${stormReason(storm)}`));
+}
+
+/** `show spanning-tree [of] [<switch>]` */
+function showSpanningTree(topo: Topology, device?: NetworkDevice): TerminalLine[] {
+  if (device && !isSwitchLike(device)) {
+    return [
+      muted(
+        `${device.label} is a ${device.type}, not a switch: spanning tree runs on switches only, ` +
+          `and a ${device.type} takes no part in it`
+      ),
+    ];
+  }
+  const switches = topo.devices.filter(isSwitchLike);
+  if (switches.length === 0) return [muted('no switch on the drawing: spanning tree runs on switches')];
+
+  const tree = spanningTree(topo);
+  const opened = openedEnds(topo);
+  const failing = hasFailures(topo.failures);
+  const title = `SPANNING TREE — one tree for all the VLANs${failing ? ', the drawing as it is now with its failures' : ''}`;
+
+  if (device) {
+    const entry = tree.switches.get(device.id);
+    const lines = [heading(`${device.label} — ${identityText(bridgePriorityOf(device), device.mac)}`)];
+    if (isDeviceDown(topo, device.id)) {
+      return [...lines, muted(`  ${device.label} is down: it takes no part in the tree`)];
+    }
+    if (device.stp?.enabled === false) {
+      lines.push(muted(`  spanning tree is off on ${device.label}: it takes no part in the tree, and none of its ports is blocked`));
+      return [...lines, ...stormLines(tree, device)];
+    }
+    if (!entry) {
+      return [...lines, muted(`  ${device.label} routes: it carries no spanning-tree messages, and takes no part in the tree`)];
+    }
+    const way = entry.rootPort
+      ? `root ${entry.root.label}, cost ${entry.rootCost} through ${portText(device, entry.rootPort)}`
+      : `${device.label} is the root`;
+    lines.push(line(`  ${way}`));
+    if (entry.ports.length === 0) lines.push(muted('  no cable that is up'));
+    else {
+      lines.push(heading(`  ${STP_PORT_HEADING}`));
+      for (const row of stpPortRows(topo, device, entry.ports, opened)) lines.push({ ...row, text: `  ${row.text}` });
+    }
+    return [...lines, ...stormLines(tree, device)];
+  }
+
+  const lines = [heading(title), line(`  ${rootsText(tree)}; ${blockedText(tree)}`)];
+  const parts = new Map<string, NetworkDevice[]>();
+  for (const entry of tree.switches.values()) {
+    parts.set(entry.root.id, [...(parts.get(entry.root.id) ?? []), entry.device]);
+  }
+  for (const entry of tree.switches.values()) {
+    if (entry.root.id !== entry.device.id) continue;
+    const size = parts.get(entry.device.id)?.length ?? 1;
+    lines.push(line(`  root ${entry.device.label}: ${identityText(entry.priority, entry.mac)}, ${size} switch${size === 1 ? '' : 'es'}`));
+  }
+
+  if (tree.switches.size > 0) {
+    lines.push(
+      heading(`${'SWITCH'.padEnd(20)} ${'PRIORITY'.padEnd(9)} ${'MAC'.padEnd(18)} ${'ROOT COST'.padEnd(10)} ROOT PORT`)
+    );
+    for (const entry of tree.switches.values()) {
+      const rootPort = entry.rootPort ? portText(entry.device, entry.rootPort) : '-';
+      lines.push(
+        line(`${entry.device.label.padEnd(20)} ${String(entry.priority).padEnd(9)} ${(entry.mac ?? '-').padEnd(18)} ${String(entry.rootCost).padEnd(10)} ${rootPort}`)
+      );
+    }
+    lines.push(heading(`${'SWITCH'.padEnd(20)} ${STP_PORT_HEADING}`));
+    for (const entry of tree.switches.values()) {
+      if (entry.ports.length === 0) {
+        lines.push(muted(`${entry.device.label.padEnd(20)} no cable that is up`));
+        continue;
+      }
+      const rows = stpPortRows(topo, entry.device, entry.ports, opened);
+      rows.forEach((row, index) => {
+        const first = index === 0 ? entry.device.label : '';
+        lines.push({ ...row, text: `${first.padEnd(20)} ${row.text}` });
+      });
+    }
+  }
+
+  const off = switches.filter((d) => d.stp?.enabled === false && !isDeviceDown(topo, d.id));
+  if (off.length > 0) {
+    lines.push(
+      muted(`  spanning tree is off on ${off.map((d) => d.label).join(', ')}: none of ${off.length === 1 ? 'its' : 'their'} ports is blocked`)
+    );
+  }
+  const down = switches.filter((d) => isDeviceDown(topo, d.id));
+  if (down.length > 0) lines.push(muted(`  down: ${down.map((d) => d.label).join(', ')}`));
+  if (switches.some((d) => d.stp?.mode === 'PVST+' || d.stp?.mode === 'MST')) {
+    lines.push(muted('  the mode is kept on the switch, but the tree is one for all the VLANs whatever it is'));
+  }
+  lines.push(...stormLines(tree));
+  return lines;
+}
+
+/** The two bridge priorities nearest to a number that is none: `4096 and 8192` */
+function nearestPriorities(value: number): [number, number] {
+  const high = Math.min(BRIDGE_PRIORITY_MAX, Math.ceil(value / BRIDGE_PRIORITY_STEP) * BRIDGE_PRIORITY_STEP);
+  const low = high > value ? high - BRIDGE_PRIORITY_STEP : high;
+  return low === high ? [high - BRIDGE_PRIORITY_STEP, high] : [low, high];
+}
+
+/** What the tree is now, after a setting: the root, the blocked ports, and a storm if there is one */
+function treeAfter(topo: Topology, before: SpanningTree): TerminalLine[] {
+  const tree = spanningTree(topo);
+  const was = rootNames(before);
+  const changed = was.join() !== rootNames(tree).join();
+  const lines = [muted(`  now: ${rootsText(tree)}${changed ? ` (was ${was.join(' and ') || 'nobody'})` : ''}; ${blockedText(tree)}`)];
+  for (const storm of tree.storms) lines.push(muted(`  warning: ${stormReason(storm)}`));
+  return lines;
+}
+
+/** `spanning-tree on|off|priority <n> on <switch>` */
+function runStp(setting: StpSetting, deviceQuery: string | undefined, context: TerminalContext): TerminalLine[] {
+  const found = targetDevice(deviceQuery, context, 'spanning-tree on|off|priority <n> on <switch>');
+  if ('errorLines' in found) return found.errorLines;
+  const { device } = found;
+  if (!isSwitchLike(device)) {
+    return [err(`${device.label} is a ${device.type}, not a switch: spanning tree runs on switches only`)];
+  }
+  const current = device.stp;
+  const on = current?.enabled !== false;
+  const before = spanningTree(view());
+
+  if (setting.what === 'priority') {
+    const { value } = setting;
+    if (value > BRIDGE_PRIORITY_MAX || value % BRIDGE_PRIORITY_STEP !== 0) {
+      const [low, high] = nearestPriorities(value);
+      return [
+        err(`${value} is not a bridge priority: it is a multiple of ${BRIDGE_PRIORITY_STEP}, from 0 to ${BRIDGE_PRIORITY_MAX}`),
+        muted(`  the nearest are ${low} and ${high}`),
+      ];
+    }
+    if (bridgePriorityOf(device) === value) {
+      return [muted(`${device.label}: the bridge priority is ${value} already`)];
+    }
+    // (as the window of the device keeps it: a setting saved, on, with its mode)
+    useNetworkStore.getState().updateDevice(device.id, {
+      stp: { enabled: on, mode: current?.mode ?? 'RSTP', priority: value },
+    });
+    const lines = [ok(`${device.label}: bridge priority is now ${value}`)];
+    if (!on) {
+      lines.push(muted(`  spanning tree is off on ${device.label}: the priority counts when it is turned on`));
+      return lines;
+    }
+    return [...lines, ...treeAfter(view(), before)];
+  }
+
+  if (on === setting.on) return [muted(`${device.label}: spanning tree is ${on ? 'on' : 'off'} already`)];
+  useNetworkStore.getState().updateDevice(device.id, {
+    stp: { enabled: setting.on, mode: current?.mode ?? 'RSTP', priority: bridgePriorityOf(device) },
+  });
+  return [ok(`${device.label}: spanning tree is now ${setting.on ? 'on' : 'off'}`), ...treeAfter(view(), before)];
+}
+
 /* ── simulated failures ──────────────────────────────────────────────── */
 
 /**
@@ -2530,7 +2771,9 @@ export const COMMAND_REFERENCE: Array<[string, string]> = [
   ['show dhcp [[of] <device>]', 'DHCP: who hands out addresses, who got which, who got none'],
   ['show dns [[of] <device>]', 'DNS: the names a server answers for, the server each card asks'],
   ['show config | ports | neighbors <device>', 'device detail'],
+  ['show spanning-tree [[of] <switch>]', 'which port of which switch is blocked, and why (also show stp)'],
   ['set ip|gateway|subnet|name of <device> to <value>', 'change device config'],
+  ['spanning-tree on|off|priority <n> on <switch>', 'a switch takes part in the tree or not; its bridge priority (also stp …)'],
   ['interface <n> up|down on <device>', 'interface state (also enable|disable port <n>)'],
   ['interface <n> ip <address>/<prefix> on <device>', 'address of a router/firewall port or network card'],
   ['interface <n> access <vlan> | trunk <vlans>|all | default', 'VLAN of a switch port'],
@@ -2560,9 +2803,13 @@ const SYNTAX_WIDTH = 58;
 /** Where the reference of the language is explained, command by command: the last line of `help` */
 export const REFERENCE_URL = 'https://app.pixelcake.dev/docs/terminal/';
 
+/** Words that stand for the word a line of the reference is written with */
+const HELP_ALIASES: Record<string, string> = { stp: 'spanning-tree', 'spanning tree': 'spanning-tree' };
+
 function runHelp(topic?: string): TerminalLine[] {
   if (topic) {
-    const match = COMMAND_REFERENCE.filter(([syntax]) => syntax.toLowerCase().includes(topic.toLowerCase()));
+    const wanted = HELP_ALIASES[topic.toLowerCase()] ?? topic.toLowerCase();
+    const match = COMMAND_REFERENCE.filter(([syntax]) => syntax.toLowerCase().includes(wanted));
     if (match.length > 0) {
       return match.map(([syntax, desc]) => line(`${syntax.padEnd(SYNTAX_WIDTH)} ${desc}`));
     }
@@ -2629,6 +2876,8 @@ export function executeCommand(rawInput: string, context: TerminalContext): Exec
       return { lines: runConnect('disconnect', command.a, command.b), context };
     case 'link-set':
       return { lines: runLinkSet(command.a, command.b, command.settings), context };
+    case 'stp-set':
+      return { lines: runStp(command.setting, command.device, context), context };
     case 'port-enable':
       return { lines: runPort('enable', command.port, command.device, context), context };
     case 'port-disable':

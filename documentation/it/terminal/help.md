@@ -17,7 +17,7 @@ help [<word>]
 
 ```ncl sample=empty
 pixelcake> help
-PixelCake terminal — NCL v0.6 (Network Command Language, vendor-neutral)
+PixelCake terminal — NCL v0.7 (Network Command Language, vendor-neutral)
   ping <target> [from <device>]                              does it answer? request and reply
   trace <target> [from <device>] [as web|email|dns]          one way, hop by hop, with what each device did
   browse | mail | download <target> [from <device>]          a whole web, email or download exchange
@@ -29,7 +29,9 @@ PixelCake terminal — NCL v0.6 (Network Command Language, vendor-neutral)
   show dhcp [[of] <device>]                                  DHCP: who hands out addresses, who got which, who got none
   show dns [[of] <device>]                                   DNS: the names a server answers for, the server each card asks
   show config | ports | neighbors <device>                   device detail
+  show spanning-tree [[of] <switch>]                         which port of which switch is blocked, and why (also show stp)
   set ip|gateway|subnet|name of <device> to <value>          change device config
+  spanning-tree on|off|priority <n> on <switch>              a switch takes part in the tree or not; its bridge priority (also stp …)
   interface <n> up|down on <device>                          interface state (also enable|disable port <n>)
   interface <n> ip <address>/<prefix> on <device>            address of a router/firewall port or network card
   interface <n> access <vlan> | trunk <vlans>|all | default  VLAN of a switch port
@@ -73,6 +75,9 @@ pixelcake> ? vlan
 show devices | vlans | connections                         topology overview
 interface <n> access <vlan> | trunk <vlans>|all | default  VLAN of a switch port
 add vlan <id> to <device>                                  VLAN list of a device (remove vlan <id> from <device>)
+pixelcake> help stp
+show spanning-tree [[of] <switch>]                         which port of which switch is blocked, and why (also show stp)
+spanning-tree on|off|priority <n> on <switch>              a switch takes part in the tree or not; its bridge priority (also stp …)
 pixelcake> help banana
 no help for "banana" — try "help" for the full list
 ```

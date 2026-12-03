@@ -15,7 +15,7 @@
  */
 
 import type { LinkMedium, ServiceName } from '@/types';
-import type { Command, FailureTarget, InterfaceSetting, LinkSetting, SetProperty, ShowTarget, ZoneName } from './types';
+import type { Command, FailureTarget, InterfaceSetting, LinkSetting, SetProperty, ShowTarget, StpSetting, ZoneName } from './types';
 
 /** One lexical token: original text, lowercase form, and quoting flag. */
 interface Token {
@@ -40,6 +40,7 @@ const SHOW_TARGETS: readonly ShowTarget[] = [
   'dhcp',
   'dns',
   'failures',
+  'spanning-tree',
 ];
 
 const SET_PROPERTIES: readonly SetProperty[] = ['ip', 'gateway', 'subnet', 'name'];
@@ -84,6 +85,8 @@ const KNOWN_VERBS: readonly string[] = [
   'lookup',
   'nslookup',
   'link',
+  'spanning-tree',
+  'stp',
 ];
 
 /** Names a service goes by: the four NCL names plus the instinctive ones */
@@ -138,7 +141,7 @@ const ARTICLES: readonly string[] = ['the', 'a'];
 const DEVICE_NOISE: readonly string[] = ['device', 'host'];
 
 const SHOW_USAGE =
-  'try: show devices | interfaces | ports | vlans | connections | config | neighbors | ip | routes | rules | nat | dhcp | dns | failures';
+  'try: show devices | interfaces | ports | vlans | connections | config | neighbors | ip | routes | rules | nat | dhcp | dns | failures | spanning-tree';
 const ADD_USAGE =
   'try: add vlan <id> [to] <device> | add route <network> via <next hop> [on <device>] | ' +
   'add rule allow|deny <service> from <source> to <destination> [on <device>] | ' +
@@ -313,12 +316,14 @@ function parseResolve(rest: Token[], raw: string): Command {
 function parseShow(rest: Token[], raw: string): Command {
   if (rest.length === 0) return unknown(raw, SHOW_USAGE);
   const word = rest[0].lower;
-  const what = SHOW_TARGETS.find((t) => t === word);
+  // `show spanning tree` (two words) and `show stp` are `show spanning-tree`
+  const spaced = word === 'spanning' && rest[1] !== undefined && !rest[1].quoted && rest[1].lower === 'tree';
+  const what = spaced || word === 'stp' ? 'spanning-tree' : SHOW_TARGETS.find((t) => t === word);
   if (what === undefined) {
-    const near = closest(word, SHOW_TARGETS);
+    const near = word === 'spanning' ? 'spanning-tree' : closest(word, SHOW_TARGETS);
     return unknown(raw, near !== undefined ? `did you mean "show ${near}"?` : SHOW_USAGE);
   }
-  const device = joinTokens(stripLeadingNoise(rest.slice(1), ['of', 'on']));
+  const device = joinTokens(stripLeadingNoise(rest.slice(spaced ? 2 : 1), ['of', 'on']));
   return device ? { kind: 'show', what, device } : { kind: 'show', what };
 }
 
@@ -977,6 +982,38 @@ function parseLinkSet(rest: Token[], raw: string): Command {
   return { kind: 'link-set', a, b, settings };
 }
 
+/**
+ * `spanning-tree on|off [on] <switch>` / `spanning-tree priority <n> [on] <switch>`
+ * (also `stp …`, and `spanning tree …`). As with `nat`, `on <switch>` reads
+ * the same whether the first `on` is the value or the word before the
+ * switch. Whether the priority is one the protocol has is for the executor
+ * to say.
+ */
+function parseSpanningTree(rest: Token[], raw: string): Command {
+  const usage = 'try: spanning-tree on|off [on] <switch> | spanning-tree priority <0-61440> [on] <switch>';
+  const word = rest[0];
+  if (word === undefined || word.quoted) return unknown(raw, usage);
+  const deviceAfter = (count: number) => joinTokens(stripLeadingNoise(rest.slice(count), ['on', 'of']));
+  const withDevice = (setting: StpSetting, count: number): Command => {
+    const device = deviceAfter(count);
+    return device ? { kind: 'stp-set', setting, device } : { kind: 'stp-set', setting };
+  };
+
+  if (['on', 'enable', 'enabled'].includes(word.lower)) return withDevice({ what: 'enabled', on: true }, 1);
+  if (['off', 'disable', 'disabled'].includes(word.lower)) return withDevice({ what: 'enabled', on: false }, 1);
+  if (word.lower === 'priority') {
+    const hint = 'try: spanning-tree priority <0-61440, a multiple of 4096> [on] <switch>';
+    const value = rest[1];
+    if (value === undefined) return unknown(raw, hint);
+    if (value.quoted || !/^\d+$/.test(value.text)) {
+      return unknown(raw, `a priority is a number, got "${value.text}" — ${hint}`);
+    }
+    return withDevice({ what: 'priority', value: parseInt(value.text, 10) }, 2);
+  }
+  const near = closest(word.lower, ['on', 'off', 'priority']);
+  return unknown(raw, near !== undefined ? `did you mean "spanning-tree ${near}"? — ${usage}` : usage);
+}
+
 const FAIL_USAGE = 'try: fail <device> | fail link <device A> to <device B> [by <interface>]';
 const REPAIR_USAGE =
   'try: repair <device> | repair link <device A> to <device B> [by <interface>] | repair all';
@@ -1087,6 +1124,14 @@ export function parse(input: string): Command {
       return parseLink('disconnect', rest, raw);
     case 'link':
       return parseLinkSet(rest, raw);
+    case 'spanning-tree':
+    case 'stp':
+      return parseSpanningTree(rest, raw);
+    case 'spanning':
+      // `spanning tree on …`: the two words are one
+      return rest[0] !== undefined && !rest[0].quoted && rest[0].lower === 'tree'
+        ? parseSpanningTree(rest.slice(1), raw)
+        : unknown(raw, 'did you mean "spanning-tree"?');
     case 'fail':
     case 'repair':
       return parseFailure(verb, rest, raw);

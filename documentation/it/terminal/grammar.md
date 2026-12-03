@@ -33,9 +33,10 @@ inspection    ::= "show" show-target [["of"] device]
 show-target   ::= "devices" | "interfaces" | "ports" | "vlans"
                 | "connections" | "config" | "neighbors" | "ip"
                 | "routes" | "rules" | "nat" | "dhcp" | "dns" | "failures"
+                | "spanning-tree" | "stp" | "spanning" "tree"
 
 configuration ::= set-cmd | vlan-cmd | link-cmd | iface-cmd | route-cmd | rule-cmd
-                | forward-cmd | record-cmd | failure-cmd
+                | forward-cmd | record-cmd | failure-cmd | stp-cmd
 set-cmd       ::= "set" ("ip" | "gateway" | "subnet" | "name")
                         ["of"] device ["to"] value
 vlan-cmd      ::= "add" "vlan" number ["to"] device
@@ -48,6 +49,10 @@ link-setting  ::= "medium" medium
                 | "delay" (number ["ms"] | "auto")          (* one way, written by hand *)
 medium        ::= "copper" | "fibre" | "wifi" | "dsl" | "ftth" | "mobile"
                 | "satellite" | "auto"
+
+stp-cmd       ::= ("spanning-tree" | "stp" | "spanning" "tree")
+                        ("on" | "off" | "priority" number) [["on"] device]
+                                                       (* switches; priority: 0 to 61440, steps of 4096 *)
 
 iface-cmd     ::= "interface" iface-id iface-setting [["on"] device]
 iface-id      ::= number | nic-name                    (* port 3, eth0 *)
@@ -128,6 +133,9 @@ Una riga rifiutata riceve una risposta in tre parti: `unknown command: "<la riga
 | `show devices` | `ls`, `list` |
 | `show <what>` | `sh <what>`. Anche `ls <what>` e `list <what>` |
 | `show ip` | `ipconfig`, `ifconfig` |
+| `show spanning-tree` | `show stp`, `show spanning tree` |
+| `spanning-tree` | `stp`, `spanning tree` |
+| `on` e `off` in `spanning-tree` | `enable`, `enabled` e `disable`, `disabled` |
 | `trace` | `traceroute`, `tracert` |
 | `browse` | `web`, `curl` |
 | `mail` | `email` |

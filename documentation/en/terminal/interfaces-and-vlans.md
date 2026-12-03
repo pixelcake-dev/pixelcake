@@ -1,6 +1,6 @@
 ---
 title: Interfaces and VLANs
-description: The commands that switch an interface on and off, give it an address and a gateway, and put the port of a switch in a VLAN.
+description: The commands that switch an interface on and off, give it an address and a gateway, and put the port of a switch in a VLAN, and set spanning tree on a switch.
 order: 3
 ---
 
@@ -236,6 +236,93 @@ pixelcake> remove vlan 20 from PC-1
 PC-1 is not a member of VLAN 20
 ```
 
+## spanning-tree {#spanning-tree}
+
+```text
+spanning-tree on|off [on] <switch>
+spanning-tree priority <n> [on] <switch>
+stp on|off|priority …
+spanning tree on|off|priority …
+```
+
+Switches in a ring would pass a frame round it for ever. Spanning tree stops that: the switches agree on one of them as the root, each takes the way to it that costs least, and every port that is not needed is blocked. These commands set it on one switch: whether it takes part, and its bridge priority. The lowest priority of a joined part of the drawing makes that switch its root, and between two equal priorities the lowest MAC address does (`show config` prints it). A switch nobody set takes part, with priority 32768.
+
+| Parameter | What it is |
+|---|---|
+| `on`, `off` | The switch takes part in the tree, or does not. Turned off, a switch blocks none of its ports and lets the messages of the others through: a ring is still broken as long as one of its switches takes part. Its mode and its priority are kept for when it is turned on again |
+| `<n>` | The bridge priority: a multiple of 4096 from 0 to 61440 (0, 4096, 8192 … 61440). The lowest wins |
+| `<switch>` | A switch. Any other device is refused |
+
+The answer says what changed and what follows: which switches are the roots now, how many ports are blocked, and, when turning spanning tree off leaves a loop that nothing breaks, the broadcast storm it makes. `show spanning-tree` prints the whole tree ([show spanning-tree](show.md#show-spanning-tree)). Inside `use <switch>` the switch is left out. The mode of the switch (STP, RSTP, PVST+, MST) is set in its window and does not change the answers: the tree is one for all the VLANs.
+
+Like `interface … down`, these commands are an edit of the drawing: they are kept with it, they work in presentation mode too (on the drawing with its failures), and outside it Undo (Ctrl + Z) takes them back.
+
+```ncl sample=two-sites
+pixelcake> spanning-tree priority 0 on SW-Floor-2
+SW-Floor-2: bridge priority is now 0
+  now: SW-Floor-2 and SW-Branch are the roots (was SW-Core and SW-Branch); 1 port is blocked
+pixelcake> spanning-tree priority 4096 on SW-Floor-1
+SW-Floor-1: bridge priority is now 4096
+  now: SW-Floor-2 and SW-Branch are the roots; 1 port is blocked
+```
+
+Turning it off on every switch of the ring leaves a loop that nothing breaks, and the answer warns of it. Turning it on again gives the tree back:
+
+```ncl sample=two-sites
+pixelcake> spanning-tree off on SW-Floor-1
+SW-Floor-1: spanning tree is now off
+  now: SW-Core and SW-Branch are the roots; 1 port is blocked
+pixelcake> spanning-tree off on SW-Floor-2
+SW-Floor-2: spanning tree is now off
+  now: SW-Core and SW-Branch are the roots; 1 port is blocked
+pixelcake> spanning-tree off on SW-Core
+SW-Core: spanning tree is now off
+  now: SW-Branch is the root (was SW-Core and SW-Branch); no port is blocked
+  warning: loop without spanning tree: broadcast storm on SW-Core, SW-Floor-1, SW-Floor-2
+pixelcake> spanning-tree on SW-Core
+SW-Core: spanning tree is now on
+  now: SW-Core and SW-Branch are the roots (was SW-Branch); 1 port is blocked
+```
+
+Inside a switch:
+
+```ncl sample=two-sites
+pixelcake> use SW-Floor-2
+context: SW-Floor-2 — "from" is now implied, "exit" to leave
+SW-Floor-2> spanning-tree off
+SW-Floor-2: spanning tree is now off
+  now: SW-Core and SW-Branch are the roots; 1 port is blocked
+SW-Floor-2> show stp
+SW-Floor-2 — priority 32768, MAC 02:00:00:00:00:03
+  spanning tree is off on SW-Floor-2: it takes no part in the tree, and none of its ports is blocked
+SW-Floor-2> spanning-tree on
+SW-Floor-2: spanning tree is now on
+  now: SW-Core and SW-Branch are the roots; 1 port is blocked
+SW-Floor-2> exit
+left SW-Floor-2
+```
+
+A priority that the protocol does not have is refused, with the two values nearest to it. Setting what is set already, a device that is not a switch and a word that is not a number are answered too:
+
+```ncl sample=two-sites
+pixelcake> spanning-tree priority 5000 on SW-Floor-2
+5000 is not a bridge priority: it is a multiple of 4096, from 0 to 61440
+  the nearest are 4096 and 8192
+pixelcake> spanning-tree priority 70000 on SW-Floor-2
+70000 is not a bridge priority: it is a multiple of 4096, from 0 to 61440
+  the nearest are 57344 and 61440
+pixelcake> spanning-tree priority 4096 on SW-Core
+SW-Core: the bridge priority is 4096 already
+pixelcake> spanning-tree on SW-Core
+SW-Core: spanning tree is on already
+pixelcake> spanning-tree off on R-HQ
+R-HQ is a Router, not a switch: spanning tree runs on switches only
+pixelcake> spanning-tree priority high on SW-Core
+unknown command: "spanning-tree priority high on SW-Core"
+  a priority is a number, got "high" — try: spanning-tree priority <0-61440, a multiple of 4096> [on] <switch>
+  type "help" for the command list
+```
+
 ## Inside a device {#inside-a-device}
 
 ```text
@@ -276,5 +363,5 @@ SW-Office is a Switch: its ports carry no address
 ## See also {#see-also}
 
 - [VLANs](../building/vlans.md): what a VLAN is, and how to set one in the window of a switch.
-- [Show commands](show.md#show-interfaces): `show interfaces` and `show vlans`, to read what these commands changed.
+- [Show commands](show.md#show-interfaces): `show interfaces`, `show vlans` and `show spanning-tree`, to read what these commands changed.
 - [Firewall and NAT](firewall-and-nat.md) and [DHCP and DNS](dhcp-and-dns.md): the other settings of an interface.
