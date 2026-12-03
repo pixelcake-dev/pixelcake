@@ -15,7 +15,7 @@ import type { DhcpPool, LinkMedium, ServiceName } from '@/types';
  * docs/terminal-commands.md carries the same number in its title, and a test
  * holds the two together.
  */
-export const NCL_VERSION = '0.6';
+export const NCL_VERSION = '0.7';
 
 /** One rendered line of terminal output */
 export interface TerminalLine {
@@ -37,7 +37,8 @@ export type ShowTarget =
   | 'nat'
   | 'dhcp'
   | 'dns'
-  | 'failures';
+  | 'failures'
+  | 'spanning-tree';
 
 export type SetProperty = 'ip' | 'gateway' | 'subnet' | 'name';
 
@@ -73,6 +74,13 @@ export type LinkSetting =
   /** A one-way delay written by hand, in ms, as typed; null: worked out from medium and length */
   | { what: 'delay'; ms: number | null };
 
+/** What `spanning-tree …` sets on a switch */
+export type StpSetting =
+  /** Takes part in the tree, or does not; the mode and the priority are kept either way */
+  | { what: 'enabled'; on: boolean }
+  /** The bridge priority, as typed (the executor says whether it is one the protocol has) */
+  | { what: 'priority'; value: number };
+
 /**
  * What `fail` and `repair` act on: a device, or a cable between two devices.
  * `by` names which cable when there are several between the same two: an
@@ -104,6 +112,8 @@ export type Command =
   | { kind: 'disconnect'; a: string; b: string }
   /** `link <A> [to] <B> medium … length … delay …`: one setting or more, in the order typed */
   | { kind: 'link-set'; a: string; b: string; settings: LinkSetting[] }
+  /** `spanning-tree on|off|priority <n> [on] <switch>` */
+  | { kind: 'stp-set'; setting: StpSetting; device?: string }
   | { kind: 'port-enable'; port: number; device?: string }
   | { kind: 'port-disable'; port: number; device?: string }
   /** `iface` is a port number or a NIC name, as typed */

@@ -38,6 +38,7 @@ SW-Office — Switch
   notes:    Rack 2, top shelf.
             Uplink to Router-1 on port 8.
   vlans:    none (untagged)
+  stp:      on, RSTP, priority 32768, MAC 02:00:00:00:00:01 — "show spanning-tree SW-Office" for its ports
   ports:    8/8 enabled — "show ports SW-Office" for detail
 ```
 

@@ -1,4 +1,4 @@
-# NCL — Network Command Language v0.6
+# NCL — Network Command Language v0.7
 
 **NCL (Network Command Language)** is a vendor-neutral command language in
 semi-natural English. Cisco, Juniper and Mikrotik each speak their own
@@ -28,6 +28,17 @@ shown. The other sessions show only the lines that matter.
 The documentation of the app explains the language command by command, with
 examples: https://app.pixelcake.dev/docs/terminal/ (source in
 `documentation/`). This document stays its specification.
+
+**New in v0.7:** spanning tree. A switch takes part in the tree unless it is
+turned off on it, and a bridge priority decides which switch is the root
+(`spanning-tree on|off|priority <n> [on] <switch>`). `show spanning-tree`
+prints the tree: the root of each connected part of the drawing, and for each
+switch its priority, its address, the cost of its way to the root, its root
+port, and the role and the state of each of its ports. A port that the tree
+blocks carries no traffic, so in a ring of switches one cable stays idle, and
+a drawing with failures has the tree it would have then. A loop with no switch
+to break it is a broadcast storm, and says so. `show config` of a switch says
+whether it takes part, with its mode, its priority and its address.
 
 **New in v0.6:** time. `ping` prints the time of the exchange worked out
 from its path: the cables it goes along, each with its medium and its length
@@ -89,9 +100,10 @@ inspection    ::= "show" show-target [["of"] device]
 show-target   ::= "devices" | "interfaces" | "ports" | "vlans"
                 | "connections" | "config" | "neighbors" | "ip"
                 | "routes" | "rules" | "nat" | "dhcp" | "dns" | "failures"
+                | "spanning-tree" | "stp" | "spanning" "tree"
 
 configuration ::= set-cmd | vlan-cmd | link-cmd | iface-cmd | route-cmd | rule-cmd
-                | forward-cmd | record-cmd | failure-cmd
+                | forward-cmd | record-cmd | failure-cmd | stp-cmd
 set-cmd       ::= "set" ("ip" | "gateway" | "subnet" | "name")
                         ["of"] device ["to"] value
 vlan-cmd      ::= "add" "vlan" number ["to"] device
@@ -104,6 +116,10 @@ link-setting  ::= "medium" medium
                 | "delay" (number ["ms"] | "auto")          (* one way, written by hand *)
 medium        ::= "copper" | "fibre" | "wifi" | "dsl" | "ftth" | "mobile"
                 | "satellite" | "auto"
+
+stp-cmd       ::= ("spanning-tree" | "stp" | "spanning" "tree")
+                        ("on" | "off" | "priority" number) [["on"] device]
+                                                       (* switches; priority: 0 to 61440, steps of 4096 *)
 
 iface-cmd     ::= "interface" iface-id iface-setting [["on"] device]
 iface-id      ::= number | nic-name                    (* port 3, eth0 *)
@@ -216,8 +232,9 @@ At every device that handles the packet at layer 3:
    so its rules always name real addresses.
 3. **Delivery.** The packet is carried to the next address — the destination,
    or the next hop — across switches, VLAN by VLAN, through whatever port and
-   cable are up. The shortest way that works is taken: a port that is down is
-   gone round when the drawing offers another path.
+   cable are up. The shortest way that works is taken, over the ports that
+   spanning tree leaves open: a port that is down, or that the tree blocks, is
+   gone round when the drawing offers another path (see *Spanning tree*).
 
 until the destination answers, something drops the packet, or the packet
 comes back to a router it already crossed (`routing loop`).
@@ -400,7 +417,8 @@ everything is working again
 - A device that is down sends and takes nothing; a cable that is cut carries
   nothing: `SW-Core is down`, `link R-HQ–R-Branch is down`.
 - Delivery goes round them when the drawing offers another path (a ring of
-  switches, a second cable between two devices).
+  switches, where the tree opens the port it had blocked; a second cable
+  between two devices).
 - A route whose interface has no working cable left (cut, the device at the
   other end down, or the interface at the other end switched off) is
   withdrawn, as a device does when it loses the carrier, and the next route
@@ -446,12 +464,95 @@ everything is working again
 - Routing between VLANs needs a router with a port in each (router
   sub-interfaces are not modelled).
 
+#### Spanning tree
+
+Switches joined in a ring would pass a frame round it for ever. Spanning tree
+cuts every loop by blocking ports, and the terminal shows which ones. The
+engine works the tree out as the standard protocol settles it, with no
+messages to exchange and no time to settle: `show spanning-tree` prints the
+result the moment the drawing changes.
+
+- **One tree for all the VLANs.** The messages carry no VLAN, so the VLANs do
+  not matter to the tree. The mode written on a switch (`STP`, `RSTP`,
+  `PVST+`, `MST`) is kept and shown, and changes no answer.
+- **Who takes part.** Every switch, unless spanning tree is turned off on it
+  (`spanning-tree off on <switch>`; the mode and the priority are kept, and a
+  switch that never had a setting is on). A switch with it off, an access point
+  or a hub passes the messages on like any frame: the ports joined through it
+  are on one shared segment. Routers, firewalls, the Internet symbol, load
+  balancers and end devices carry no messages: a segment ends there, and a loop
+  that goes through one of them is not a loop of the tree.
+- **The root.** Each connected part of the drawing has one: the switch with the
+  lowest priority, 0 to 61440 in steps of 4096 (32768 unless set), and between
+  equal priorities the lowest address. Every switch has an address of its own,
+  `show config` prints it.
+- **The cost of a port** comes from the speed of its link, the lower of the
+  speeds of the two ends (`auto` follows the other end, both `auto`: 1 Gbps):
+  10 Mbps 2000000, 100 Mbps 200000, 1 Gbps 20000, 2.5 Gbps 8000, 10 Gbps 2000.
+  A switch goes towards the root by the way that costs least.
+- **Roles and states.** A port is the `root` port of its switch (its way to
+  the root), or `designated` (it carries the traffic of its cable towards the
+  root), and both forward. What is neither is blocked: `alternate` when another
+  switch carries the cable, `backup` when another port of the same switch does.
+  A blocked port neither sends nor receives data: a ping, a trace or an
+  exchange goes round it, or says that the VLAN does not get through it.
+- **Failures.** The tree is worked out again for the drawing with its failures:
+  a switch that is down takes no part, a cable that is cut is no segment. With
+  failures in presentation mode `show spanning-tree` is the tree of the drawing
+  as it is now, and says which ports the failures opened. A real network takes
+  some time to open them (less than a second with RSTP, 30 to 50 seconds with
+  the classic protocol): the engine does not wait, and a trace that crosses one
+  of them says so in a note.
+- **A storm.** A loop that is left, with spanning tree turned off on at least
+  one switch of it, is a broadcast storm in the VLANs that go round it. It takes
+  down those VLANs on every switch its broadcasts reach, and that is the reason
+  an answer gives: `loop without spanning tree: broadcast storm in VLAN 10 on
+  SW-1, SW-2`. `show spanning-tree` lists the storms.
+- **The priority.** `spanning-tree priority <n>` takes a multiple of 4096 from
+  0 to 61440; any other number is refused, and the answer names the two
+  allowed values nearest to it. The answer to every setting says what the tree
+  is now: which switches are the roots, how many ports are blocked, and the
+  storm, if turning spanning tree off left one. The commands act on switches
+  only, and are an edit of the drawing like `interface … up`: they work in
+  presentation mode too, on the drawing as it is, and outside it Ctrl + Z
+  takes them back.
+
+```ncl sample=two-sites
+pixelcake> show spanning-tree on SW-Floor-2
+SW-Floor-2 — priority 32768, MAC 02:00:00:00:00:03
+  root SW-Core, cost 20000 through port 8
+  PORT     TOWARDS                      ROLE        STATE       COST
+  port 1   PC-HQ-2 (eth0)               designated  forwarding  20000
+  port 7   SW-Floor-1 (port 7)          alternate   blocked     20000
+  port 8   SW-Core (port 7)             root        forwarding  20000
+```
+
+```ncl sample=two-sites
+pixelcake> spanning-tree priority 5000 on SW-Floor-2
+5000 is not a bridge priority: it is a multiple of 4096, from 0 to 61440
+  the nearest are 4096 and 8192
+pixelcake> spanning-tree priority 0 on SW-Floor-2
+SW-Floor-2: bridge priority is now 0
+  now: SW-Floor-2 and SW-Branch are the roots (was SW-Core and SW-Branch); 1 port is blocked
+```
+
+```ncl sample=two-sites presentation
+pixelcake> fail SW-Core
+SW-Core is down
+pixelcake> show spanning-tree on SW-Floor-2
+SW-Floor-2 — priority 32768, MAC 02:00:00:00:00:03
+  root SW-Floor-1, cost 20000 through port 7
+  PORT     TOWARDS                      ROLE        STATE       COST
+  port 1   PC-HQ-2 (eth0)               designated  forwarding  20000
+  port 7   SW-Floor-1 (port 7)          root        forwarding  20000  (was blocked, open because of the failures)
+```
+
 #### Who forwards what
 
 | Device | In transit |
 |---|---|
 | Router, firewall with interface addresses | routes by its table, never passes traffic inside one network |
-| Switch, access point | bridges, VLAN by VLAN |
+| Switch, access point | bridges, VLAN by VLAN; a switch takes part in spanning tree |
 | Router, firewall **without** interface addresses | transparent: lets traffic through (a firewall still applies its policy between the two ports); nothing is verified |
 | Internet/Cloud symbol, load balancer | not simulated: assumed to let traffic through |
 | PC, server and other end devices | nothing: an end device does not carry traffic for others |
@@ -544,7 +645,7 @@ condition into a silent success; it adds a note to the result instead:
 | `show ports [of] <device>` | Port table (status, mode, VLAN, zone, IP, link) — specialized ports-only view |
 | `show vlans` | Every VLAN with where it lives: the ports of the switches that apply VLANs, and the devices that carry it in their own list |
 | `show connections [of <device>]` | Links, with the interface on each end: `[port 3 ↔ eth0]` (`?` for an end not attached to an interface), then the cable and its time one way: `fibre, 600 km: 3.0ms`, `copper, automatic: 0.00ms` (worked out), `…: 7.0ms written by hand` |
-| `show config [of] <device>` | IP/subnet/gateway, location and note, VLANs, STP, ports, NICs, number of routes and rules, NAT, DHCP, DNS |
+| `show config [of] <device>` | IP/subnet/gateway, location and note, VLANs, STP (on a switch: on or off, mode, priority, address), ports, NICs, number of routes and rules, NAT, DHCP, DNS |
 | `show neighbors [of] <device>` | Directly connected devices |
 | `show ip [of] <device>` | Compact addressing summary: primary ip/mask/gateway + each NIC + each addressed port. A card on DHCP shows its lease and the pool it comes from, or why it has none. A card that asks a DNS server shows which. An address in conflict ends it with `✗ address conflict: … is also on …` |
 | `show routes [of] <device>` | The routing table exactly as the engine reads it: destination, next hop, interface it leaves from, kind. A route whose interface is down, whose line carries nothing (`no link`), or whose next hop is on none of the device's networks is flagged |
@@ -552,6 +653,7 @@ condition into a silent success; it adds a note to the result instead:
 | `show nat [of] <device>` | The interfaces that do source NAT with the address each gives, then the port forwards in order |
 | `show dhcp [[of] <device>]` | The pools (range, gateway and DNS server handed out, how many addresses are leased and free), the leases (address, card, pool) and the cards left without an address, each with the reason. Of the whole drawing, or of what one device hands out and is given |
 | `show failures` | What is down in presentation mode (`fail`, `repair`), and what it does to the rest of the network: how many exchanges between end devices stop, how many take another path, how many do not change. See *Simulated failures* |
+| `show spanning-tree [[of] <switch>]` | The tree: the root of each connected part with its priority and address; for each switch its priority, address, cost to the root and root port; for each of its ports on a cable that is up, what is at the other end, the role (`root`, `designated`, `alternate`, `backup`), the state (`forwarding`, `blocked`) and the cost; the switches where it is turned off; the storms with their reason. With failures in presentation mode, the tree of the drawing as it is now, with the ports the failures opened marked. Also `show stp`, `show spanning tree`. See *Spanning tree* |
 | `show dns [[of] <device>]` | Of the whole drawing: the records of every server, and every device that asks a DNS server, with the card it asks through. Of one device: its records if it is a server, and for each of its cards the server it asks, which device that is, and whether it came with the lease |
 
 Aliases: `sh` → `show` · `ls`, `list` → `show devices` ·
@@ -583,6 +685,7 @@ Aliases: `sh` → `show` · `ls`, `list` → `show devices` ·
 | `add record <name> [to] <address> on <server>` | A name a server answers for as a DNS server. The address may be given as a device, and is stored as the address it has. A name that is already there takes the new address: one name, one address |
 | `remove record <n>\|<name> [from] <server>` | By its place in the list, or by its name |
 | `add vlan <id> [to] <device>` / `remove vlan <id> from <device>` | The VLAN list of a device (see *VLANs*) |
+| `spanning-tree on\|off [on] <switch>` / `spanning-tree priority <n> [on] <switch>` | Whether a switch takes part in spanning tree (off keeps its mode and priority), and its bridge priority: 0 to 61440 in steps of 4096. The answer says what the tree is now. Also `stp …` and `spanning tree …`. See *Spanning tree* |
 | `fail <device>` / `fail link <A> to <B> [by <interface>]` | Take a device down, or cut the cable between two devices, as a failure simulated in presentation mode (nothing is saved, the drawing is not changed). `by` names the cable when several join the same two devices |
 | `repair <device>` / `repair link <A> to <B> [by <interface>]` / `repair all` | Put it back. See *Simulated failures* |
 | `connect <A> [to] <B>` / `disconnect <A> [from] <B>` | Create/remove a link. `connect` attaches each end to the first free interface and says which: `connected A (port 3) ↔ B (eth0)`. On a firewall with security zones the end stays unattached: choose the port, and with it the zone, in the connection editor |
@@ -882,8 +985,7 @@ FW-Edge: forward 2 removed — forward email from interface 3 to 192.168.30.40
 
 ## Not simulated
 
-ARP and MAC tables, spanning tree (a drawing with redundant links is walked
-without loops, but no port is blocked), dynamic routing,
+ARP and MAC tables, dynamic routing,
 gateway redundancy (a host has one gateway per network card), router
 sub-interfaces, TCP/UDP ports beyond the four services. Of time: bandwidth
 (a link has a delay, not a speed: a large download takes as long as a ping),
@@ -909,6 +1011,14 @@ and recursion (a server answers only for its own records, and never asks
 another; a public DNS server outside the drawing is nobody), reverse lookup,
 cache and TTL (every question that uses a name looks it up again), wildcards
 and aliases. A device with no network card asks nobody.
+
+Of spanning tree: the exchange of messages and the time it takes to settle
+(the tree is there at once, and a trace says how long a real network would
+take), a tree for each VLAN or for groups of VLANs (the mode `PVST+` or
+`MST` is kept but the tree is one), the priority of a single port, edge ports
+and the protections that turn a port off, links bundled into one, and a
+switch that learns addresses (a blocked port is the only thing that changes
+where a frame goes).
 
 ## Language roadmap
 

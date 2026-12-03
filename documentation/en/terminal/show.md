@@ -1,19 +1,19 @@
 ---
 title: "Show commands"
-description: "The commands that read the network without changing it: devices, interfaces, VLANs, routes, rules, NAT, DHCP, DNS."
+description: "The commands that read the network without changing it: devices, interfaces, VLANs, routes, rules, NAT, DHCP, DNS, spanning tree."
 order: 8
 ---
 
 The `show` commands print the drawing as the engine reads it: the tables the other commands change, in the order they are written in the windows of the devices. They change nothing, and send no packet. An address that a card is leased from DHCP is marked `(dhcp)` wherever it is shown, so that it is told from one written by hand ([DHCP](../services/dhcp.md)).
 
-Most of them are about one device: `show <what> [of] <device>`, where the device is named as on the board or by an address, and `of` may be left out. Inside `use <device>` the device is implied. A device that cannot have what is asked (a routing table on a switch, the rules of a PC) is answered with a line that says so. `show devices` and `show vlans` are about the whole drawing, and so are `show connections`, `show dhcp` and `show dns` when no device is given. The notation is explained in the [overview](index.md#conventions).
+Most of them are about one device: `show <what> [of] <device>`, where the device is named as on the board or by an address, and `of` may be left out. Inside `use <device>` the device is implied. A device that cannot have what is asked (a routing table on a switch, the rules of a PC) is answered with a line that says so. `show devices` and `show vlans` are about the whole drawing, and so are `show connections`, `show dhcp`, `show dns` and `show spanning-tree` when no device is given. The notation is explained in the [overview](index.md#conventions).
 
 A `show` with a word that is not one of the list is refused with the list, or with the closest word:
 
 ```ncl sample=office
 pixelcake> show banana
 unknown command: "show banana"
-  try: show devices | interfaces | ports | vlans | connections | config | neighbors | ip | routes | rules | nat | dhcp | dns | failures
+  try: show devices | interfaces | ports | vlans | connections | config | neighbors | ip | routes | rules | nat | dhcp | dns | failures | spanning-tree
   type "help" for the command list
 pixelcake> show devces
 unknown command: "show devces"
@@ -171,7 +171,7 @@ CONNECTIONS of SW-Servers (3)
 show config [of] <device>
 ```
 
-Everything the drawing says about one device: its type and vendor, its address, mask and gateway, its location and note, its VLANs, the state of STP (which is not simulated), the number of its ports and which are up, each network card, and then what it has of routes, rules, NAT, DHCP and DNS, each with the command that shows it in full. What the device does not have is left out.
+Everything the drawing says about one device: its type and vendor, its address, mask and gateway, its location and note, its VLANs, for a switch whether it takes part in spanning tree, with its mode, its priority and its address, the number of its ports and which are up, each network card, and then what it has of routes, rules, NAT, DHCP and DNS, each with the command that shows it in full. What the device does not have is left out.
 
 ```ncl sample=company
 pixelcake> show config FW-Edge
@@ -194,6 +194,20 @@ Srv-Auth — Server
   vlans:    none (untagged)
   nic eth0: 192.168.30.10 / 255.255.255.0 gw 192.168.30.1
   dns:      answers for 3 names — "show dns Srv-Auth" for detail
+```
+
+A switch says whether it takes part in spanning tree, and with what:
+
+```ncl sample=two-sites
+pixelcake> show config SW-Core
+SW-Core — Switch
+  ip:       192.168.1.2
+  subnet:   255.255.255.0
+  gateway:  192.168.1.1
+  location: Head office
+  vlans:    none (untagged)
+  stp:      on, RSTP, priority 4096, MAC 02:00:00:00:00:01 — "show spanning-tree SW-Core" for its ports
+  ports:    8/8 enabled — "show ports SW-Core" for detail
 ```
 
 ## show neighbors {#show-neighbors}
@@ -385,6 +399,154 @@ pixelcake> show dns Laptop-1
 DNS of Laptop-1
   eth0: asks 192.168.30.10 (Srv-Auth), handed out with its lease by Router-Core port 2
   a name is looked up each time it is used: no cache, no second server, no forwarding to another server
+```
+
+## show spanning-tree {#show-spanning-tree}
+
+```text
+show spanning-tree [[of] <switch>]
+show stp [[of] <switch>]
+show spanning tree [[of] <switch>]
+```
+
+The tree that spanning tree has settled on: which ports of the switches carry traffic and which are blocked, so that a ring of switches does not pass a frame round for ever. There is one tree for all the VLANs. The engine works it out from the drawing as it is now, so it is there the moment a cable or a setting changes, with no time to settle. What decides it, and the commands that set it, are in [spanning-tree](interfaces-and-vlans.md#spanning-tree).
+
+Of the whole drawing, the answer has three parts. First the roots, one for each part of the drawing that is joined: its priority, its address and how many switches it has. Then a row for each switch that takes part, and then a row for each of its ports whose cable is up:
+
+| Column | What it says |
+|---|---|
+| `SWITCH` | The switch |
+| `PRIORITY` | Its bridge priority |
+| `MAC` | Its address, which decides between two equal priorities; `-` when the drawing gives it none |
+| `ROOT COST` | The cost of its way to the root: `0` for the root itself |
+| `ROOT PORT` | The port that way leaves by, `-` for the root |
+| `PORT` | A port of the switch that has a cable that is up: its number, or the name of its card |
+| `TOWARDS` | What is at the other end of the cable: the device and its interface |
+| `ROLE` | `root` (the way to the root), `designated` (it carries the traffic of its cable towards the root), `alternate` (blocked: another switch carries the cable), `backup` (blocked: another port of the same switch carries it) |
+| `STATE` | `forwarding` for a root and a designated port, `blocked` for the others: a blocked port neither sends nor receives |
+| `COST` | The cost of the port, from the speed of its link: 20000 for 1 Gbps, 200000 for 100 Mbps, 2000 for 10 Gbps |
+
+Under the tables come the switches where spanning tree is off, the switches that are down, and the storms with their reason. The two sites of this sample are two separate parts, so there are two roots. SW-Floor-2 has a port blocked: the cable between the two floors is not needed while both reach SW-Core.
+
+```ncl sample=two-sites
+pixelcake> show spanning-tree
+SPANNING TREE — one tree for all the VLANs
+  SW-Core and SW-Branch are the roots; 1 port is blocked
+  root SW-Core: priority 4096, MAC 02:00:00:00:00:01, 3 switches
+  root SW-Branch: priority 32768, MAC 02:00:00:00:00:04, 1 switch
+SWITCH               PRIORITY  MAC                ROOT COST  ROOT PORT
+SW-Core              4096      02:00:00:00:00:01  0          -
+SW-Floor-1           32768     02:00:00:00:00:02  20000      port 8
+SW-Floor-2           32768     02:00:00:00:00:03  20000      port 8
+SW-Branch            32768     02:00:00:00:00:04  0          -
+SWITCH               PORT     TOWARDS                      ROLE        STATE       COST
+SW-Core              port 1   Srv-File (eth0)              designated  forwarding  20000
+                     port 6   SW-Floor-1 (port 8)          designated  forwarding  20000
+                     port 7   SW-Floor-2 (port 8)          designated  forwarding  20000
+                     port 8   R-HQ (port 1)                designated  forwarding  20000
+SW-Floor-1           port 1   PC-HQ-1 (eth0)               designated  forwarding  20000
+                     port 7   SW-Floor-2 (port 7)          designated  forwarding  20000
+                     port 8   SW-Core (port 6)             root        forwarding  20000
+SW-Floor-2           port 1   PC-HQ-2 (eth0)               designated  forwarding  20000
+                     port 7   SW-Floor-1 (port 7)          alternate   blocked     20000
+                     port 8   SW-Core (port 7)             root        forwarding  20000
+SW-Branch            port 1   PC-Branch-1 (eth0)           designated  forwarding  20000
+                     port 2   PC-Branch-2 (eth0)           designated  forwarding  20000
+                     port 8   R-Branch (port 1)            designated  forwarding  20000
+```
+
+With a switch, only that switch: where its way to the root goes, and its ports. `show stp` and `show spanning tree` are the same command.
+
+```ncl sample=two-sites
+pixelcake> show spanning-tree on SW-Floor-2
+SW-Floor-2 — priority 32768, MAC 02:00:00:00:00:03
+  root SW-Core, cost 20000 through port 8
+  PORT     TOWARDS                      ROLE        STATE       COST
+  port 1   PC-HQ-2 (eth0)               designated  forwarding  20000
+  port 7   SW-Floor-1 (port 7)          alternate   blocked     20000
+  port 8   SW-Core (port 7)             root        forwarding  20000
+```
+
+A device that is not a switch is answered with a line that says so, and a drawing with no switch says that too. A word near the command is answered with it:
+
+```ncl sample=two-sites
+pixelcake> show spanning-tree on R-HQ
+R-HQ is a Router, not a switch: spanning tree runs on switches only, and a Router takes no part in it
+pixelcake> show spanning-tree on PC-HQ-1
+PC-HQ-1 is a PC, not a switch: spanning tree runs on switches only, and a PC takes no part in it
+pixelcake> show spanning-tree on Nothing
+device not found: "Nothing"
+pixelcake> show spaning-tree
+unknown command: "show spaning-tree"
+  did you mean "show spanning-tree"?
+  type "help" for the command list
+pixelcake> show spanning
+unknown command: "show spanning"
+  did you mean "show spanning-tree"?
+  type "help" for the command list
+```
+
+```ncl sample=empty
+pixelcake> show spanning-tree
+no switch on the drawing: spanning tree runs on switches
+```
+
+In [presentation mode](../asking/presentation.md#failures) the tree is the one of the drawing as it is now, with its failures: a switch that is down takes no part, and a cable that is cut is not there. A port that the failures opened, blocked on the intact drawing and carrying traffic now, says so at the end of its row.
+
+```ncl sample=two-sites presentation
+pixelcake> fail SW-Core
+SW-Core is down
+pixelcake> show spanning-tree
+SPANNING TREE — one tree for all the VLANs, the drawing as it is now with its failures
+  SW-Floor-1 and SW-Branch are the roots; no port is blocked
+  root SW-Floor-1: priority 32768, MAC 02:00:00:00:00:02, 2 switches
+  root SW-Branch: priority 32768, MAC 02:00:00:00:00:04, 1 switch
+SWITCH               PRIORITY  MAC                ROOT COST  ROOT PORT
+SW-Floor-1           32768     02:00:00:00:00:02  0          -
+SW-Floor-2           32768     02:00:00:00:00:03  20000      port 7
+SW-Branch            32768     02:00:00:00:00:04  0          -
+SWITCH               PORT     TOWARDS                      ROLE        STATE       COST
+SW-Floor-1           port 1   PC-HQ-1 (eth0)               designated  forwarding  20000
+                     port 7   SW-Floor-2 (port 7)          designated  forwarding  20000
+SW-Floor-2           port 1   PC-HQ-2 (eth0)               designated  forwarding  20000
+                     port 7   SW-Floor-1 (port 7)          root        forwarding  20000  (was blocked, open because of the failures)
+SW-Branch            port 1   PC-Branch-1 (eth0)           designated  forwarding  20000
+                     port 2   PC-Branch-2 (eth0)           designated  forwarding  20000
+                     port 8   R-Branch (port 1)            designated  forwarding  20000
+  down: SW-Core
+pixelcake> show spanning-tree on SW-Floor-2
+SW-Floor-2 — priority 32768, MAC 02:00:00:00:00:03
+  root SW-Floor-1, cost 20000 through port 7
+  PORT     TOWARDS                      ROLE        STATE       COST
+  port 1   PC-HQ-2 (eth0)               designated  forwarding  20000
+  port 7   SW-Floor-1 (port 7)          root        forwarding  20000  (was blocked, open because of the failures)
+```
+
+When no switch of a loop has spanning tree on, nothing blocks it. The loop is a broadcast storm, and the answer names it, as the reason of every exchange that goes through it:
+
+```ncl sample=two-sites
+pixelcake> spanning-tree off on SW-Floor-1
+SW-Floor-1: spanning tree is now off
+  now: SW-Core and SW-Branch are the roots; 1 port is blocked
+pixelcake> spanning-tree off on SW-Floor-2
+SW-Floor-2: spanning tree is now off
+  now: SW-Core and SW-Branch are the roots; 1 port is blocked
+pixelcake> spanning-tree off on SW-Core
+SW-Core: spanning tree is now off
+  now: SW-Branch is the root (was SW-Core and SW-Branch); no port is blocked
+  warning: loop without spanning tree: broadcast storm on SW-Core, SW-Floor-1, SW-Floor-2
+pixelcake> show spanning-tree
+SPANNING TREE — one tree for all the VLANs
+  SW-Branch is the root; no port is blocked
+  root SW-Branch: priority 32768, MAC 02:00:00:00:00:04, 1 switch
+SWITCH               PRIORITY  MAC                ROOT COST  ROOT PORT
+SW-Branch            32768     02:00:00:00:00:04  0          -
+SWITCH               PORT     TOWARDS                      ROLE        STATE       COST
+SW-Branch            port 1   PC-Branch-1 (eth0)           designated  forwarding  20000
+                     port 2   PC-Branch-2 (eth0)           designated  forwarding  20000
+                     port 8   R-Branch (port 1)            designated  forwarding  20000
+  spanning tree is off on SW-Core, SW-Floor-1, SW-Floor-2: none of their ports is blocked
+  loop without spanning tree: broadcast storm on SW-Core, SW-Floor-1, SW-Floor-2
 ```
 
 ## show failures {#show-failures}

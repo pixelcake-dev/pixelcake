@@ -1,6 +1,6 @@
 ---
 title: Interfacce e VLAN
-description: I comandi che accendono e spengono un'interfaccia, le danno un indirizzo e un gateway, e mettono la porta di uno switch in una VLAN.
+description: I comandi che accendono e spengono un'interfaccia, le danno un indirizzo e un gateway, mettono la porta di uno switch in una VLAN e impostano lo spanning tree di uno switch.
 order: 3
 ---
 
@@ -236,6 +236,93 @@ pixelcake> remove vlan 20 from PC-1
 PC-1 is not a member of VLAN 20
 ```
 
+## spanning-tree {#spanning-tree}
+
+```text
+spanning-tree on|off [on] <switch>
+spanning-tree priority <n> [on] <switch>
+stp on|off|priority …
+spanning tree on|off|priority …
+```
+
+Degli switch chiusi in un anello si passerebbero un frame all'infinito. Lo spanning tree lo impedisce: gli switch si accordano su uno di loro come radice, ognuno prende la strada che costa meno per arrivarci, e ogni porta che non serve viene bloccata. Questi comandi lo impostano su uno switch: se partecipa, e la sua priorità di bridge. La priorità più bassa di una parte collegata del disegno fa di quello switch la sua radice, e tra due priorità uguali vince l'indirizzo MAC più basso (lo stampa `show config`). Uno switch che nessuno ha impostato partecipa, con priorità 32768.
+
+| Parametro | Che cos'è |
+|---|---|
+| `on`, `off` | Lo switch partecipa all'albero, o no. Da spento, uno switch non blocca nessuna delle sue porte e lascia passare i messaggi degli altri: un anello resta interrotto finché almeno uno dei suoi switch partecipa. La sua modalità e la sua priorità restano per quando lo si riaccende |
+| `<n>` | La priorità di bridge: un multiplo di 4096 da 0 a 61440 (0, 4096, 8192 … 61440). Vince la più bassa |
+| `<switch>` | Uno switch. Ogni altro dispositivo viene rifiutato |
+
+La risposta dice che cosa è cambiato e che cosa ne segue: quali switch sono ora le radici, quante porte sono bloccate e, se spegnere lo spanning tree lascia un anello che niente interrompe, la tempesta di broadcast che ne nasce. `show spanning-tree` stampa tutto l'albero ([show spanning-tree](show.md#show-spanning-tree)). Dentro `use <switch>` lo switch si tralascia. La modalità dello switch (STP, RSTP, PVST+, MST) si imposta nella sua finestra e non cambia le risposte: l'albero è uno solo per tutte le VLAN.
+
+Come `interface … down`, questi comandi sono una modifica del disegno: restano con il disegno, funzionano anche in modalità presentazione (sul disegno con i suoi guasti), e fuori da essa Ctrl + Z li annulla.
+
+```ncl sample=two-sites
+pixelcake> spanning-tree priority 0 on SW-Piano-2
+SW-Piano-2: bridge priority is now 0
+  now: SW-Piano-2 and SW-Filiale are the roots (was SW-Core and SW-Filiale); 1 port is blocked
+pixelcake> spanning-tree priority 4096 on SW-Piano-1
+SW-Piano-1: bridge priority is now 4096
+  now: SW-Piano-2 and SW-Filiale are the roots; 1 port is blocked
+```
+
+Spegnerlo su tutti gli switch dell'anello lascia un anello che niente interrompe, e la risposta lo segnala. Riaccenderlo restituisce l'albero:
+
+```ncl sample=two-sites
+pixelcake> spanning-tree off on SW-Piano-1
+SW-Piano-1: spanning tree is now off
+  now: SW-Core and SW-Filiale are the roots; 1 port is blocked
+pixelcake> spanning-tree off on SW-Piano-2
+SW-Piano-2: spanning tree is now off
+  now: SW-Core and SW-Filiale are the roots; 1 port is blocked
+pixelcake> spanning-tree off on SW-Core
+SW-Core: spanning tree is now off
+  now: SW-Filiale is the root (was SW-Core and SW-Filiale); no port is blocked
+  warning: loop without spanning tree: broadcast storm on SW-Core, SW-Piano-1, SW-Piano-2
+pixelcake> spanning-tree on SW-Core
+SW-Core: spanning tree is now on
+  now: SW-Core and SW-Filiale are the roots (was SW-Filiale); 1 port is blocked
+```
+
+Dentro uno switch:
+
+```ncl sample=two-sites
+pixelcake> use SW-Piano-2
+context: SW-Piano-2 — "from" is now implied, "exit" to leave
+SW-Piano-2> spanning-tree off
+SW-Piano-2: spanning tree is now off
+  now: SW-Core and SW-Filiale are the roots; 1 port is blocked
+SW-Piano-2> show stp
+SW-Piano-2 — priority 32768, MAC 02:00:00:00:00:03
+  spanning tree is off on SW-Piano-2: it takes no part in the tree, and none of its ports is blocked
+SW-Piano-2> spanning-tree on
+SW-Piano-2: spanning tree is now on
+  now: SW-Core and SW-Filiale are the roots; 1 port is blocked
+SW-Piano-2> exit
+left SW-Piano-2
+```
+
+Una priorità che il protocollo non ha viene rifiutata, con i due valori più vicini. Anche ripetere ciò che è già impostato, un dispositivo che non è uno switch e una parola che non è un numero ricevono una risposta:
+
+```ncl sample=two-sites
+pixelcake> spanning-tree priority 5000 on SW-Piano-2
+5000 is not a bridge priority: it is a multiple of 4096, from 0 to 61440
+  the nearest are 4096 and 8192
+pixelcake> spanning-tree priority 70000 on SW-Piano-2
+70000 is not a bridge priority: it is a multiple of 4096, from 0 to 61440
+  the nearest are 57344 and 61440
+pixelcake> spanning-tree priority 4096 on SW-Core
+SW-Core: the bridge priority is 4096 already
+pixelcake> spanning-tree on SW-Core
+SW-Core: spanning tree is on already
+pixelcake> spanning-tree off on R-Sede
+R-Sede is a Router, not a switch: spanning tree runs on switches only
+pixelcake> spanning-tree priority high on SW-Core
+unknown command: "spanning-tree priority high on SW-Core"
+  a priority is a number, got "high" — try: spanning-tree priority <0-61440, a multiple of 4096> [on] <switch>
+  type "help" for the command list
+```
+
 ## Dentro un dispositivo {#inside-a-device}
 
 ```text
@@ -276,5 +363,5 @@ SW-Office is a Switch: its ports carry no address
 ## Vedi anche {#see-also}
 
 - [VLAN](../building/vlans.md): che cos'è una VLAN, e come si imposta nella finestra di uno switch.
-- [I comandi show](show.md#show-interfaces): `show interfaces` e `show vlans`, per leggere ciò che questi comandi hanno cambiato.
+- [I comandi show](show.md#show-interfaces): `show interfaces`, `show vlans` e `show spanning-tree`, per leggere ciò che questi comandi hanno cambiato.
 - [Firewall e NAT](firewall-and-nat.md) e [DHCP e DNS](dhcp-and-dns.md): le altre impostazioni di un'interfaccia.

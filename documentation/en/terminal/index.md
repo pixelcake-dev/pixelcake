@@ -87,7 +87,7 @@ A command checks what it can before it writes, and writes nothing if it refuses.
 
 ## The commands, by group {#groups}
 
-- [Interfaces and VLANs](interfaces-and-vlans.md): switch an interface on or off, give it an address and a gateway, put a switch port in a VLAN, the VLAN list of a device.
+- [Interfaces and VLANs](interfaces-and-vlans.md): switch an interface on or off, give it an address and a gateway, put a switch port in a VLAN, the VLAN list of a device, spanning tree on a switch.
 - [Devices and addresses](devices-and-addresses.md): the address, mask, gateway and name of a device; `connect` and `disconnect`.
 - [Routes](routes.md): `add route`, `add backup route`, `remove route`.
 - [Firewall and NAT](firewall-and-nat.md): zones, rules, source NAT, port forwards.
@@ -98,12 +98,13 @@ A command checks what it can before it writes, and writes nothing if it refuses.
 - [The grammar](grammar.md): the language on one page, with its tolerances and its aliases.
 
 > [!LIMITS]
-> The terminal knows what the engine knows. ARP and MAC tables, spanning tree, dynamic routing, router sub-interfaces, ports other than the four services, and the bandwidth and the load of a cable are not simulated, and no command speaks of them; the time of a ping is worked out from the cables and the devices of its path. Failures are simulated in presentation mode, and the commands that break and repair a device or a cable work only there ([`fail`, `repair`](asking.md#failures); [what is not simulated](../reference/limits-and-faq.md#not-simulated)).
+> The terminal knows what the engine knows. ARP and MAC tables, dynamic routing, router sub-interfaces, ports other than the four services, and the bandwidth and the load of a cable are not simulated, and no command speaks of them. Spanning tree is simulated as one tree for all the VLANs, with no time to settle ([spanning-tree](interfaces-and-vlans.md#spanning-tree)); the time of a ping is worked out from the cables and the devices of its path. Failures are simulated in presentation mode, and the commands that break and repair a device or a cable work only there ([`fail`, `repair`](asking.md#failures); [what is not simulated](../reference/limits-and-faq.md#not-simulated)).
 
 ## The version of the language {#version}
 
-The language is versioned on its own, and the version is the first line of `help`: **NCL v0.6**. Until version 1.0 the forms of the commands are stable, but aliases and the wording of the answers may still change between two minor versions. What each version added:
+The language is versioned on its own, and the version is the first line of `help`: **NCL v0.7**. Until version 1.0 the forms of the commands are stable, but aliases and the wording of the answers may still change between two minor versions. What each version added:
 
+- **0.7**: spanning tree. A switch takes part in the tree unless it is turned off, and a bridge priority decides which switch is the root (`spanning-tree on|off|priority`). `show spanning-tree` prints the roots, the cost of each switch to its root, and the role and the state of each port; a port that is blocked carries no traffic. A loop with no switch to break it is a broadcast storm. `show config` of a switch says whether it takes part.
 - **0.6**: time. `ping` prints the time of the exchange worked out from its path: the cables, each with its medium and its length or a delay written by hand, and the devices crossed. `link <A> to <B>` sets the medium, the length and the delay of a cable, and `show connections` prints them. Failures from the terminal: `fail` takes a device down or cuts a cable, `repair` puts it back (`repair all`: everything), `show failures` lists what is down and what it stops on the rest of the network. They act on the failures of presentation mode.
 - **0.5**: DNS. A host name works as the target of `ping`, `trace`, `browse`, `mail` and `download`, and `resolve` looks it up alone. A server keeps records (`add record`, `remove record`), a card names its DNS server (`interface <name> dns`), a pool hands one out, `show dns`. `dns` is a service for rules and forwards, and for `trace … as dns`.
 - **0.4**: DHCP. A card takes its address from a server (`interface <name> dhcp`), an interface hands out a range (`interface <n> pool`), `show dhcp`. The `show` commands tell a leased address from one written by hand.
