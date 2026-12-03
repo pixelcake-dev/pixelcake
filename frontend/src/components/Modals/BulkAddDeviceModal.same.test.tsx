@@ -89,6 +89,8 @@ function comparable(device: NetworkDevice): Partial<NetworkDevice> {
   const copy: Partial<NetworkDevice> = {
     ...device,
     nics: device.nics?.map((card) => ({ ...card, mac: undefined })),
+    // (a switch has an address of its own too: not the same one)
+    mac: undefined,
   };
   delete copy.id;
   delete copy.position;
@@ -162,6 +164,12 @@ describe('bulk add — the same device the window that adds one makes', () => {
 
     expect(comparable(inBulk)).toEqual(comparable(alone));
     expect(inBulk.ports?.length).toBeGreaterThan(0);
+    // (a switch, bulk added or not, has an address of its own, not the other's)
+    if (name === 'Switch') {
+      expect(isValidMAC(inBulk.mac ?? '')).toBe(true);
+      expect(isValidMAC(alone.mac ?? '')).toBe(true);
+      expect(inBulk.mac).not.toBe(alone.mac);
+    }
   });
 });
 

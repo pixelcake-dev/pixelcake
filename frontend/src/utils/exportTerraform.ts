@@ -130,16 +130,18 @@ function generateDeviceResource(device: NetworkDevice): string {
   if (device.gateway) lines.push(`  gateway  = "${device.gateway}"`);
   if (device.vendor) lines.push(`  vendor   = "${device.vendor}"`);
   if (device.location) lines.push(`  location = "${device.location}"`);
+  // The address of a switch: its identity in the spanning tree
+  if (device.mac) lines.push(`  mac      = "${device.mac}"`);
 
   // VLAN configuration
   if (device.vlan && device.vlan.length > 0) {
     lines.push(`  vlan_ids = [${device.vlan.join(', ')}]`);
   }
 
-  // STP configuration
-  if (device.stp?.enabled) {
+  // STP configuration (turned off is written too: absent means on)
+  if (device.stp) {
     const stpEntries: [string, string | number | boolean][] = [
-      ['enabled', true],
+      ['enabled', device.stp.enabled],
     ];
     if (device.stp.mode) stpEntries.push(['mode', device.stp.mode]);
     if (device.stp.priority !== undefined) stpEntries.push(['priority', device.stp.priority]);

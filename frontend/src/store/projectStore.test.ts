@@ -1103,6 +1103,11 @@ describe('project in the browser', () => {
       { ...makePc('PC-1', '192.168.1.10'), id: 'dev-1' },
       { ...makePc('PC-2', '192.168.1.11'), id: 'dev-4' },
     ];
+    // The same drawing once it is open: the switch, which an earlier version
+    // gave no address, has the first of the series (see utils/switchMac)
+    const openedDevices: NetworkDevice[] = oldDevices.map(device =>
+      device.type === 'Switch' ? { ...device, mac: '02:00:00:00:00:01' } : device
+    );
     const oldConnections: NetworkConnection[] = [
       { id: 'conn-0', source: 'dev-1', target: 'dev-0', sourceNic: 'nic-1', targetPort: 2 },
       { id: 'conn-3', source: 'dev-0', target: 'dev-4', type: 'access' }, // never bound
@@ -1145,10 +1150,10 @@ describe('project in the browser', () => {
         ['canvas-1', 'Canvas 1'],
       ]);
 
-      // on screen: the same devices, the same links (the unbound one gets its
+      // on screen: the same devices (the switch with its address), the same links (the unbound one gets its
       // interfaces, as on every load), same view, same counters, same settings
       const live = app.network.getState();
-      expect(live.devices).toEqual(oldDevices);
+      expect(live.devices).toEqual(openedDevices);
       expect(live.connections).toEqual([
         oldConnections[0],
         { ...oldConnections[1], sourcePort: 1, targetNic: 'nic-1' },
@@ -1164,7 +1169,7 @@ describe('project in the browser', () => {
       const file = fileOf(app);
       expect(file.canvases).toHaveLength(1);
       expect(file.canvases[0]).toMatchObject({ deviceCounter: 5, connectionCounter: 4 });
-      expect(file.canvases[0].devices).toEqual(oldDevices);
+      expect(file.canvases[0].devices).toEqual(openedDevices);
       expect(file.settings).toMatchObject({ ipClass: '10.0.0.0' });
     });
 
@@ -1187,7 +1192,7 @@ describe('project in the browser', () => {
       const kept = stored<{ devices: NetworkDevice[]; connections: NetworkConnection[] }>(
         NETWORK_KEY
       );
-      expect(kept.devices).toEqual(oldDevices);
+      expect(kept.devices).toEqual(openedDevices);
       expect(kept.connections).toHaveLength(2);
       expect(localStorage.getItem(PROJECT_KEY)).not.toBeNull();
     });
@@ -1208,7 +1213,7 @@ describe('project in the browser', () => {
       const second = await loadApp();
 
       expect(second.network.getState().hasUnsavedChanges).toBe(false);
-      expect(second.network.getState().devices).toEqual(oldDevices);
+      expect(second.network.getState().devices).toEqual(openedDevices);
     });
 
     it('an empty old drawing has nothing to save', async () => {
@@ -1231,7 +1236,7 @@ describe('project in the browser', () => {
       app.network.getState().addDevice(makePc('N-1'));
       app.project.getState().switchCanvas('canvas-1');
 
-      expect(app.network.getState().devices).toEqual(oldDevices);
+      expect(app.network.getState().devices).toEqual(openedDevices);
       expect(fileOf(app).canvases.map(c => labels(c.devices))).toEqual([
         ['SW-1', 'PC-1', 'PC-2'],
         ['N-1'],

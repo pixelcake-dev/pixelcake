@@ -20,9 +20,10 @@
  *  - each site router has TWO routes to the other site: the main line first,
  *    the backup line (through R-Riserva) second. The second one is used when
  *    the interface of the first has no working cable left
- *  - the three switches of the main site form a ring: with one cable of the
- *    ring cut, traffic goes round the other way (spanning tree is not
- *    simulated: the engine takes the shortest way that works)
+ *  - the three switches of the main site form a ring: spanning tree blocks
+ *    one cable of it, and with another cable of the ring cut, traffic goes
+ *    round the other way. SW-Core has the lowest bridge priority, so it is
+ *    the root whatever addresses the switches have
  *  - what has no second way: SW-Core for the file server and the router,
  *    each router for its own site, the cable of each end device
  *  - the main line is 80 km of fibre, the backup a DSL line of each site to
@@ -98,7 +99,8 @@ function switchDevice(
   gateway: string,
   location: string,
   position: { x: number; y: number },
-  names: Record<number, Partial<Port>>
+  names: Record<number, Partial<Port>>,
+  stp?: NetworkDevice['stp']
 ): NetworkDevice {
   return {
     id,
@@ -113,6 +115,7 @@ function switchDevice(
     position,
     portCount: 8,
     ports: ports(8, 'access', names),
+    ...(stp ? { stp } : {}),
   };
 }
 
@@ -200,7 +203,7 @@ export function createRedundancySample(): SampleNetwork {
       6: { name: names.devices.floorSwitch(1) },
       7: { name: names.devices.floorSwitch(2) },
       8: { name: names.devices.headOfficeRouter },
-    }),
+    }, { enabled: true, mode: 'RSTP', priority: 4096 }),
     switchDevice(
       'sw-piano-1', names.devices.floorSwitch(1),
       '192.168.1.3', '192.168.1.1', headOfficeFloor(1), { x: 160, y: 450 },

@@ -21,9 +21,10 @@
  */
 
 import type { CanvasArea, NetworkConnection, NetworkDevice } from '@/types';
-import { forwardingRole, normalizeAddressing, normalizeBindings } from '@/engine';
+import { forwardingRole, isSwitchLike, normalizeAddressing, normalizeBindings } from '@/engine';
 import { nextAreaId } from '@/utils/canvasAreas';
 import { generateMacAddress } from '@/utils/ipHelpers';
+import { macDigits, macsInUse } from '@/utils/switchMac';
 import { newDeviceName } from '@/utils/newDevice';
 
 /** What Edit → Copy keeps: the devices, the cables among them, the areas */
@@ -110,11 +111,16 @@ function stepsAway(clipboard: Clipboard, board: PasteTarget): number {
   return 1;
 }
 
-/** A MAC address no card of the board has */
+/** What two ways of writing one address have in common */
+function macKey(mac: string): string {
+  return macDigits(mac) ?? mac.toUpperCase();
+}
+
+/** A MAC address no card and no switch of the board has */
 function freshMac(taken: Set<string>, newMac: () => string): string {
   let mac = newMac();
-  for (let tries = 0; taken.has(mac.toUpperCase()) && tries < 100; tries++) mac = newMac();
-  taken.add(mac.toUpperCase());
+  for (let tries = 0; taken.has(macKey(mac)) && tries < 100; tries++) mac = newMac();
+  taken.add(macKey(mac));
   return mac;
 }
 
@@ -130,9 +136,8 @@ export function pasteClipboard(
   const shift = stepsAway(clipboard, board) * PASTE_STEP;
   const moved = (place: { x: number; y: number }) => ({ x: place.x + shift, y: place.y + shift });
 
-  const macs = new Set(
-    board.devices.flatMap((device) => (device.nics ?? []).map((card) => (card.mac ?? '').toUpperCase()))
-  );
+  // (the digits of every address in use, as `freshMac` compares them)
+  const macs = macsInUse(board.devices);
   const idMap = new Map<string, string>();
   const named: NetworkDevice[] = [];
   const onDhcp: string[] = [];
@@ -155,6 +160,8 @@ export function pasteClipboard(
         label: pastedDeviceName(original, [...board.devices, ...named]),
         position: moved(original.position),
         ...(nics ? { nics } : {}),
+        // (a switch copied is another switch: it has an address of its own)
+        ...(isSwitchLike(original) || original.mac ? { mac: freshMac(macs, newMac) } : {}),
       })
     );
   });

@@ -43,7 +43,7 @@ function lab(): Topology {
         nics: [nic({ ip: '192.168.1.11', gateway: '192.168.1.1', dns: NS_IP })],
       }),
       device({ id: 'b', label: 'B', subnet: '', nics: [nic({ dhcp: true, subnet: '' })] }),
-      switchWith('sw', [port(1), port(2), port(3)], { label: 'SW' }),
+      switchWith('sw', [port(1), port(2), port(3)], { label: 'SW', mac: '02:00:00:00:00:A1' }),
       device({
         id: 'fw',
         label: 'FW',

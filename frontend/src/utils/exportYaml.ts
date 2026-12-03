@@ -189,10 +189,13 @@ function serializeDevice(device: NetworkDevice, level: number): string[] {
     lines.push(`${indent(level)}  vlan: [${device.vlan.join(', ')}]`);
   }
 
-  // STP
-  if (device.stp?.enabled) {
+  // The address of a switch: its identity in the spanning tree
+  if (device.mac) lines.push(`${indent(level)}  mac: ${yamlValue(device.mac)}`);
+
+  // STP (absent means on: turned off is written too, with the priority it keeps)
+  if (device.stp) {
     lines.push(`${indent(level)}  stp:`);
-    lines.push(`${indent(level)}    enabled: true`);
+    lines.push(`${indent(level)}    enabled: ${device.stp.enabled !== false}`);
     if (device.stp.mode) lines.push(`${indent(level)}    mode: ${yamlValue(device.stp.mode)}`);
     if (device.stp.priority !== undefined) lines.push(`${indent(level)}    priority: ${device.stp.priority}`);
   }

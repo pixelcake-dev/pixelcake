@@ -40,6 +40,8 @@ The reference implementation is `frontend/src/utils/projectFile.ts`
           "subnet": "255.255.255.0",
           "gateway": "192.168.1.1",
           "position": { "x": 200, "y": 120 },
+          "stp": { "enabled": true, "mode": "RSTP", "priority": 4096 },
+          "mac": "02:00:00:00:00:01",
           "portCount": 2,
           "ports": [
             { "id": 1, "enabled": true, "vlan": 10, "portType": "access" },
@@ -144,7 +146,8 @@ item never takes the id of an existing one.
 | `notes` | string | Optional. Free text about the device; lines are separated by `\n`. |
 | `position` | object | `x`, `y` on the canvas. |
 | `vlan` | integer[] | Optional. VLAN ids the device carries. |
-| `stp` | object | Optional. `enabled` (boolean), `mode` (`STP`, `RSTP`, `PVST+`, `MST`), `priority` (integer). |
+| `mac` | string | Optional. The MAC address of a switch, its identity in spanning tree: between switches of equal priority the lowest address becomes the root. Written `AA:BB:CC:DD:EE:FF`. A file without it (written before 0.9.5) is given one per switch when it is opened: `02:00:00:00:00:01`, `...:02` and so on in the order of `devices`, leaving out every address already used by a switch or a card of the same canvas, so the same file always gets the same addresses and nothing is reported. An address that is not a MAC is dropped (and the switch gets one). The MAC of a card is `nics[].mac`. |
+| `stp` | object | Optional. Spanning tree of a switch. `enabled` (boolean), `mode` (`STP`, `RSTP`, `PVST+`, `MST`), `priority` (integer, 0 to 61440 in steps of 4096). **Absent means on, with priority 32768**: only `enabled: false` turns it off, and an off switch keeps its `mode` and `priority`. `mode` changes nothing in the answers: there is one tree for all the VLANs. |
 | `portCount` | integer | Optional. Number of ports (switches, routers, firewalls). |
 | `ports` | array | Optional. Per-port configuration, see below. |
 | `nics` | array | Optional. Network interface cards (end devices), see below. |
@@ -272,8 +275,8 @@ question uses it, by a request to the `dns` address of the card that asks.
 | `medium` | `copper`, `fibre`, `wifi`, `dsl`, `ftth`, `mobile`, `satellite` | Optional. What the cable is, for the time a packet takes on it. Without it the medium is worked out: `wifi` between a laptop, a smartphone or a tablet and an access point, `copper` otherwise. |
 | `lengthM` | number | Optional. Length of the cable in metres, more than 0 and at most 40,000,000 (40,000 km): 5 µs of propagation for every km. Without it the cable has no length. |
 | `delayMs` | number | Optional. A one-way delay written by hand, in ms, from 0 to 10,000. It takes the place of `medium` and `lengthM` for the time of the link, which keeps them. |
-| `stpPortState` | `forwarding`, `blocking`, `disabled`, `learning` | Optional. |
-| `stpPortPriority` | integer | Optional. |
+| `stpPortState` | `forwarding`, `blocking`, `disabled`, `learning` | Optional. Kept in the file and written back, but read by nothing: which ports are blocked is worked out from the drawing, not stored. |
+| `stpPortPriority` | integer | Optional. Kept in the file and written back, but read by nothing. |
 
 An end of a connection is attached to at most one interface: a port or a NIC,
 never both. An interface is used by at most one connection. A file written

@@ -36,7 +36,7 @@ function lab(): Topology {
     [
       device({ id: 'a', label: 'A', subnet: '', nics: [automatic()] }),
       host('b', '192.168.1.11', '192.168.1.1', { label: 'B' }),
-      switchWith('sw', [port(1), port(2), port(3)], { label: 'SW' }),
+      switchWith('sw', [port(1), port(2), port(3)], { label: 'SW', mac: '02:00:00:00:00:A1' }),
       device({
         id: 'r',
         label: 'R',
@@ -47,7 +47,7 @@ function lab(): Topology {
           port(2, { ip: '10.0.0.1', subnet: MASK }),
         ],
       }),
-      switchWith('sw2', [port(1), port(2), port(3)], { label: 'SW2' }),
+      switchWith('sw2', [port(1), port(2), port(3)], { label: 'SW2', mac: '02:00:00:00:00:A2' }),
       server,
       device({ id: 'c', label: 'C', subnet: '', nics: [automatic()] }),
     ],

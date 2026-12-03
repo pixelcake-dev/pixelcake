@@ -19,6 +19,7 @@ import { nextMarkId, readMarks, tidyMark } from '@/utils/canvasMarks';
 import { arrangeInSteps, type LayoutDirection } from '@/utils/autoLayout';
 import { connectLooseDevices, type ConnectionSummary } from '@/utils/autoConnect';
 import { cleanupConnections } from '@/utils/cleanupConnections';
+import { fillSwitchMacs, withOwnSwitchMac } from '@/utils/switchMac';
 import { safeJSONStorage } from '@/utils/safeStorage';
 import type { SampleNetwork } from '@/utils/sampleNetwork';
 import { hasClipboard, pasteClipboard, type Clipboard } from '@/utils/pasteDevices';
@@ -293,7 +294,8 @@ export const useNetworkStore = create<NetworkStore>()(
       addDevice: (device) => {
         const id = `dev-${get().deviceCounter}`;
         set((state) => {
-          const newDevice: NetworkDevice = normalizeAddressing({ ...device, id });
+          // (a switch has an address of its own, as a card has: its place in the spanning tree)
+          const newDevice: NetworkDevice = withOwnSwitchMac(normalizeAddressing({ ...device, id }), state.devices);
           return {
             devices: [...state.devices, newDevice],
             deviceCounter: state.deviceCounter + 1,
@@ -308,9 +310,15 @@ export const useNetworkStore = create<NetworkStore>()(
           // A device with NICs is addressed through them: its device-level
           // ip/subnet/gateway follow the primary NIC on every edit, and a
           // card set to DHCP keeps no address of its own
-          const devices = state.devices.map((dev) =>
-            dev.id === id ? normalizeAddressing({ ...dev, ...updates }) : dev
-          );
+          // A device that becomes a switch gets an address; one that stops
+          // being a switch keeps the one it has (and takes it back if it
+          // becomes one again). Only a change of type or of address is looked at
+          const addressed = 'type' in updates || 'mac' in updates;
+          const devices = state.devices.map((dev) => {
+            if (dev.id !== id) return dev;
+            const edited = normalizeAddressing({ ...dev, ...updates });
+            return addressed ? withOwnSwitchMac(edited, state.devices) : edited;
+          });
           // Ports/NICs edited: a link must never keep pointing at an
           // interface that was removed
           if ('ports' in updates || 'nics' in updates) {
@@ -717,11 +725,15 @@ export const useNetworkStore = create<NetworkStore>()(
           let devCounter = state.deviceCounter;
           let connCounter = state.connectionCounter;
 
-          const devicesWithNewIds = devices.map((device) =>
-            normalizeAddressing({
-              ...device,
-              id: `dev-${devCounter++}`,
-            })
+          // (the switches of a sample, or of a drawing made before they had an
+          // address, get one here)
+          const devicesWithNewIds = fillSwitchMacs(
+            devices.map((device) =>
+              normalizeAddressing({
+                ...device,
+                id: `dev-${devCounter++}`,
+              })
+            )
           );
 
           const idMapping = new Map();
@@ -790,7 +802,7 @@ export const useNetworkStore = create<NetworkStore>()(
         // Same repairs as on rehydration: a canvas stored before interface
         // bindings (or with a stale address mirror) is brought in line in
         // memory, without counting as an edit
-        const devices = canvas.devices.map(normalizeAddressing);
+        const devices = fillSwitchMacs(canvas.devices.map(normalizeAddressing));
         set((state) => ({
           canvasId,
           devices,
@@ -853,7 +865,7 @@ export const useNetworkStore = create<NetworkStore>()(
         // this rule may carry a stale mirror). Plain assignment, like the
         // binding migration below, so it neither persists nor counts as an edit
         if (state) {
-          state.devices = state.devices.map(normalizeAddressing);
+          state.devices = fillSwitchMacs(state.devices.map(normalizeAddressing));
         }
 
         // Cleanup corrupted data from localStorage

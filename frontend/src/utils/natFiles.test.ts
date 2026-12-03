@@ -36,7 +36,7 @@ function lab(): Topology {
     [
       host('pc', '192.168.1.10', '192.168.1.1', { label: 'PC' }),
       host('srv', '192.168.1.20', '192.168.1.1', { label: 'Srv', type: 'Server', templateId: 'tpl-webserver' }),
-      switchWith('sw', [port(1), port(2), port(3)], { label: 'SW' }),
+      switchWith('sw', [port(1), port(2), port(3)], { label: 'SW', mac: '02:00:00:00:00:A1' }),
       device({
         id: 'fw',
         label: 'FW',

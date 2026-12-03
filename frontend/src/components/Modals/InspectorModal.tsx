@@ -123,7 +123,8 @@ const InspectorModal = () => {
   const [vlans, setVlans] = useState<number[]>([]);
 
   // STP Config
-  const [stpEnabled, setStpEnabled] = useState(false);
+  // (on as the factory has it: a switch with no setting takes part)
+  const [stpEnabled, setStpEnabled] = useState(true);
   const [stpMode, setStpMode] = useState<StpMode>('RSTP');
   const [stpPriority, setStpPriority] = useState(BRIDGE_PRIORITY_DEFAULT);
 
@@ -157,7 +158,7 @@ const InspectorModal = () => {
       setSubnet(inspectorDevice.subnet);
       setGateway(inspectorDevice.gateway);
       setVlans(inspectorDevice.vlan || []);
-      setStpEnabled(inspectorDevice.stp?.enabled || false);
+      setStpEnabled(inspectorDevice.stp?.enabled !== false);
       setStpMode(inspectorDevice.stp?.mode || 'RSTP');
       setStpPriority(nearestBridgePriority(inspectorDevice.stp?.priority));
       setPorts(inspectorDevice.ports || []);
@@ -328,6 +329,17 @@ const InspectorModal = () => {
       return;
     }
 
+    // Spanning tree: off is kept as `enabled: false` with its mode and priority
+    // (absent means on). A device that never had a setting, left as it came
+    // (on, the default mode and priority), still has none
+    // (a number typed between two steps, or past the last one, is kept as the nearest)
+    const priority = nearestBridgePriority(stpPriority);
+    const untouched =
+      !inspectorDevice.stp && stpEnabled && stpMode === 'RSTP' && priority === BRIDGE_PRIORITY_DEFAULT;
+    const keptStp: NetworkDevice['stp'] = untouched
+      ? undefined
+      : { enabled: stpEnabled, mode: stpMode, priority };
+
     updateDevice(inspectorDevice.id, {
       label: name,
       vendor: inspectorDevice.type !== 'PC' ? vendor : undefined,
@@ -338,14 +350,7 @@ const InspectorModal = () => {
       subnet,
       gateway,
       vlan: vlans.length > 0 ? vlans : undefined,
-      stp: stpEnabled
-        ? {
-            enabled: stpEnabled,
-            mode: stpMode,
-            // (a number typed between two steps, or past the last one, is kept as the nearest)
-            priority: nearestBridgePriority(stpPriority),
-          }
-        : undefined,
+      stp: keptStp,
       ports: keptPorts.length > 0 ? keptPorts : undefined,
       // The number of ports is written again only when it was changed here
       ...(keptPorts.length !== (inspectorDevice.ports?.length ?? 0) ? { portCount: keptPorts.length } : {}),

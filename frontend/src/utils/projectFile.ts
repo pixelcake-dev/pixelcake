@@ -22,6 +22,7 @@ import { PROJECT_FILE_FORMAT, PROJECT_FILE_VERSION } from '@/types';
 import { isLinkDelay, isLinkLength, isLinkMedium, normalizeAddressing, normalizeBindings } from '@/engine';
 import { cleanupConnections } from '@/utils/cleanupConnections';
 import { isValidIP } from '@/utils/ipHelpers';
+import { fillSwitchMacs, isMac } from '@/utils/switchMac';
 import { tidyNotes } from '@/utils/deviceNotes';
 import { isVlanId, tidyVlanName, VLAN_NAME_MAX_LENGTH } from '@/utils/vlanNames';
 import { readAreas } from '@/utils/canvasAreas';
@@ -131,6 +132,7 @@ const DEVICE_KEYS = [
   'position',
   'vlan',
   'stp',
+  'mac',
   'portCount',
   'ports',
   'nics',
@@ -522,6 +524,27 @@ function withReadableDhcp(interfaces: unknown[]): unknown[] {
   return changed ? kept : interfaces;
 }
 
+const STP_MODES = ['STP', 'RSTP', 'PVST+', 'MST'];
+
+/**
+ * The spanning tree settings of a device as the engine reads them: the SAME
+ * object when it is all readable, a repaired copy otherwise, undefined when
+ * it is no setting at all. An `enabled` that is not yes or no is read as on
+ * (absent is on); a mode or a priority that is not one is dropped.
+ */
+function readableStp(value: unknown): NonNullable<NetworkDevice['stp']> | undefined {
+  if (!isRecord(value)) return undefined;
+  const badMode = value.mode !== undefined && !STP_MODES.includes(value.mode as string);
+  const badPriority = value.priority !== undefined && !isFiniteNumber(value.priority);
+  if (typeof value.enabled === 'boolean' && !badMode && !badPriority) {
+    return value as unknown as NonNullable<NetworkDevice['stp']>;
+  }
+  const kept: JsonObject = { ...value, enabled: typeof value.enabled === 'boolean' ? value.enabled : true };
+  if (badMode) delete kept.mode;
+  if (badPriority) delete kept.priority;
+  return kept as unknown as NonNullable<NetworkDevice['stp']>;
+}
+
 function parseDevices(list: unknown[], canvasName: string, warnings: string[]): NetworkDevice[] {
   const devices: NetworkDevice[] = [];
   const seen = new Set<string>();
@@ -559,6 +582,22 @@ function parseDevices(list: unknown[], canvasName: string, warnings: string[]): 
       if (typeof device.notes !== 'string') fixed = true;
       if (notes === undefined) delete device.notes;
       else device.notes = notes;
+    }
+    // The address of a switch: one that is not an address is dropped (the
+    // drawing gives the switch another below)
+    if (device.mac !== undefined && !isMac(device.mac)) {
+      delete device.mac;
+      fixed = true;
+    }
+    // Spanning tree: what is not a setting of it is dropped. Off is
+    // `enabled: false`, kept with its mode and priority; no `enabled` is on
+    if (device.stp !== undefined) {
+      const stp = readableStp(device.stp);
+      if (stp !== device.stp) {
+        if (stp) device.stp = stp;
+        else delete device.stp;
+        fixed = true;
+      }
     }
     for (const [key, hasId] of [
       ['ports', (id: unknown) => typeof id === 'number'],
@@ -607,8 +646,10 @@ function parseDevices(list: unknown[], canvasName: string, warnings: string[]): 
   if (repaired > 0) warnings.push(words().repairs.devicesRepaired(canvasName, repaired));
 
   // A file written before interface addressing may carry a stale mirror, and
-  // a card set to DHCP an address it does not use
-  return devices.map(normalizeAddressing);
+  // a card set to DHCP an address it does not use. A file written before
+  // switches had an address of their own gives each one when it is read
+  // (the same for the same file, and not a thing to warn about)
+  return fillSwitchMacs(devices.map(normalizeAddressing));
 }
 
 function parseConnections(

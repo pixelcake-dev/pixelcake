@@ -222,6 +222,8 @@ const ImportExportModal = () => {
           notes: device.notes,
           vlan: device.vlan,
           stp: device.stp,
+          // (addDevice gives a switch another address when the board has this one)
+          mac: device.mac,
           portCount: device.portCount,
           ports: device.ports,
           nics: device.nics,
