@@ -15,11 +15,18 @@
  *
  * End devices and addressed routers never carry a frame for others.
  *
- * The search is breadth first, in connection order: the shortest way that
- * works is the one taken, so a cable or port that is down is routed around
- * when the drawing offers another way. Spanning tree is not simulated. The
- * same goes for simulated failures (see ./failures): a cable that is cut and
- * a device that is down carry nothing.
+ * The search is breadth first, in connection order, and takes the shortest
+ * way that works. Between switches there is one: spanning tree (see ./stp)
+ * blocks the ends of cables that would close a loop, and a blocked end
+ * neither sends nor receives. A cable or port that is down is routed around
+ * when the drawing offers another way, over a port that opens because of it.
+ * The same goes for simulated failures (see ./failures): a cable that is cut
+ * and a device that is down carry nothing. A loop that nothing breaks takes
+ * its VLANs down: a bridge the storm gets to drops every frame in them.
+ *
+ * A blocked end is not a place where a frame is dropped, so it is never the
+ * reason of a failure by itself. It is the reason only when the frame would
+ * get through without the blocks (a VLAN cut off), and so is a storm.
  *
  * Whatever cannot be verified is accepted with a note instead of failing
  * silently or passing silently: a link end not attached to a port, a router
@@ -31,7 +38,7 @@
 import type { NetworkConnection, NetworkDevice } from '@/types';
 import { areSameNetwork, getNetworkAddress, isValidIP } from '@/utils/ipHelpers';
 import type { Topology } from './types';
-import { boundInterface, interfacePhrase, listInterfaces } from './interfaces';
+import { boundInterface, listInterfaces } from './interfaces';
 import type { DeviceInterface } from './interfaces';
 import { buildAdjacency, connectionsOf, devicesById, forwardingRole, isInternetLike, isPublicInternet } from './topology';
 import { memoSlot, rememberedFor } from './memo';
@@ -39,22 +46,11 @@ import { hasInterfaceAddresses, ownedAddresses } from './addressing';
 import { evaluateFirewall } from './firewall';
 import type { Packet } from './firewall';
 import { isDeviceDown, isLinkCut, linkDownReason } from './failures';
+import { enterBridge, interfaceOn, leave } from './frames';
+import type { Frame } from './frames';
 import { doesNat, isPrivateAddress, publications } from './nat';
-import { DEFAULT_VLAN, describePortVlan, isVlanAware, portVlanMode, trunkCarries } from './vlan';
-
-/** A frame travelling on a cable */
-interface Frame {
-  /** VLAN tag put on by a trunk port; undefined = untagged */
-  tag?: number;
-  /** Set once the frame left a VLAN-aware switch untagged: the VLAN it was in */
-  accessVlan?: number;
-  /** "port 3 on SW-1 is an access port in VLAN 20", for messages */
-  accessPort?: string;
-  /** "port 8 on SW-1": the trunk port that put the tag on */
-  taggedBy?: string;
-  /** True once a VLAN-aware switch handled the frame */
-  crossedAware: boolean;
-}
+import { CONVERGENCE, endName, openedEnds, spanningTree, stormAt, stormReason } from './stp';
+import { DEFAULT_VLAN, isVlanAware } from './vlan';
 
 /** One device reached by the search, with the way it was reached */
 interface Node {
@@ -98,6 +94,8 @@ interface Drop {
   link?: NetworkConnection;
   /** Set when the Internet refused the packet for one of its addresses */
   unroutable?: Unroutable;
+  /** True when a broadcast storm is what drops it */
+  storm?: boolean;
 }
 
 /** A device crossed on the way, with what to say about it */
@@ -187,17 +185,14 @@ interface WalkOutcome {
   drops: Drop[];
   /** Device ids reached, sender included */
   reached: Set<string>;
+  /** True when a blocked end kept the frame off a cable */
+  heldBack: boolean;
 }
 
 function nodePath(node: Node): Node[] {
   const path: Node[] = [];
   for (let current: Node | undefined = node; current; current = current.prev) path.unshift(current);
   return path;
-}
-
-/** `port 3 on SW-1` / `interface eth0 on PC-1` */
-function interfaceOn(iface: DeviceInterface, device: NetworkDevice): string {
-  return `${interfacePhrase(iface)} on ${device.label}`;
 }
 
 /** The VLANs a device that is not a bridge declares for itself */
@@ -208,128 +203,6 @@ function declaredVlans(device: NetworkDevice): number[] {
 /** A router or firewall whose ports carry no address: it cannot route, it lets frames through */
 function isTransparentRouter(device: NetworkDevice): boolean {
   return forwardingRole(device) === 'router' && !hasInterfaceAddresses(device);
-}
-
-/**
- * The frame as it leaves `node`'s device through `near`, or the reason it
- * does not. Only a VLAN-aware switch changes or stops a frame on the way out.
- */
-function leave(node: Node, near: DeviceInterface | undefined): { frame: Frame } | { reason: string } {
-  if (node.vlan === undefined) return { frame: node.frame };
-  // Way out not attached to a port: the port rule cannot be applied
-  if (near?.kind !== 'port') return { frame: { crossedAware: true } };
-
-  const mode = portVlanMode(near.port);
-  const port = interfaceOn(near, node.device);
-  if (mode.kind === 'access') {
-    if (mode.vlan !== node.vlan) {
-      return { reason: `VLAN ${node.vlan} does not leave through ${port}: it is ${describePortVlan(mode)}` };
-    }
-    return {
-      frame: {
-        crossedAware: true,
-        accessVlan: mode.vlan,
-        accessPort: `${port} is ${describePortVlan(mode)}`,
-      },
-    };
-  }
-  if (!trunkCarries(mode, node.vlan)) {
-    return { reason: `VLAN ${node.vlan} does not leave through ${port}: it is ${describePortVlan(mode)}` };
-  }
-  // The default VLAN travels untagged on a trunk
-  return node.vlan === DEFAULT_VLAN
-    ? { frame: { crossedAware: true, accessVlan: DEFAULT_VLAN, accessPort: `${port} is ${describePortVlan(mode)}` } }
-    : { frame: { crossedAware: true, tag: node.vlan, taggedBy: port } };
-}
-
-/**
- * A frame entering a bridge through `far`: the VLANs it may be in inside the
- * bridge (one entry, or several when a directly attached device declares
- * more than one), or the reason the bridge drops it. `undefined` in the list
- * means "no VLAN handling": the bridge is not VLAN-aware.
- */
-function enterBridge(
-  bridge: NetworkDevice,
-  far: DeviceInterface | undefined,
-  frame: Frame,
-  previous: NetworkDevice,
-  /** VLANs declared by the device at the other end of the cable, when it is the sender */
-  attachedVlans: number[],
-  /** VLANs declared by the sender, valid until a VLAN-aware switch takes over */
-  senderVlans: number[]
-): { vlans: Array<number | undefined>; notes: string[] } | { reason: string } {
-  const defined = bridge.vlan ?? [];
-
-  if (!isVlanAware(bridge)) {
-    if (defined.length === 0) return { vlans: [undefined], notes: [] };
-    const traffic =
-      frame.tag !== undefined ? [frame.tag] : frame.crossedAware ? [] : senderVlans;
-    if (traffic.length === 0) {
-      return { vlans: [undefined], notes: [`untagged traffic through ${bridge.label}`] };
-    }
-    if (!traffic.some(vlan => defined.includes(vlan))) {
-      return {
-        reason:
-          `VLAN mismatch on ${bridge.label}: traffic VLANs [${traffic.join(',')}] ` +
-          `not allowed (device carries [${defined.join(',')}])`,
-      };
-    }
-    return { vlans: [undefined], notes: [] };
-  }
-
-  let vlans: number[];
-  if (far?.kind !== 'port') {
-    // Way in not attached to a port: the port rule cannot be applied
-    vlans = [frame.tag ?? DEFAULT_VLAN];
-  } else {
-    const mode = portVlanMode(far.port);
-    const port = interfaceOn(far, bridge);
-    if (mode.kind === 'access') {
-      if (frame.tag !== undefined && frame.tag !== mode.vlan) {
-        return { reason: `${port} is ${describePortVlan(mode)}: it drops traffic tagged VLAN ${frame.tag}` };
-      }
-      if (attachedVlans.length > 0 && !attachedVlans.includes(mode.vlan)) {
-        return {
-          reason:
-            `VLAN mismatch: ${previous.label} is in VLAN [${attachedVlans.join(',')}] ` +
-            `but ${port} is ${describePortVlan(mode)}`,
-        };
-      }
-      vlans = [mode.vlan];
-    } else if (frame.tag !== undefined) {
-      if (!trunkCarries(mode, frame.tag)) {
-        return { reason: `${port} is ${describePortVlan(mode)}: VLAN ${frame.tag} is not carried` };
-      }
-      vlans = [frame.tag];
-    } else if (attachedVlans.length > 0) {
-      vlans = attachedVlans.filter(vlan => trunkCarries(mode, vlan));
-      if (vlans.length === 0) {
-        return {
-          reason:
-            `VLAN mismatch: ${previous.label} is in VLAN [${attachedVlans.join(',')}] ` +
-            `but ${port} is ${describePortVlan(mode)}`,
-        };
-      }
-    } else {
-      if (!trunkCarries(mode, DEFAULT_VLAN)) {
-        return {
-          reason: `${port} is ${describePortVlan(mode)}: untagged traffic from ${previous.label} is not carried`,
-        };
-      }
-      vlans = [DEFAULT_VLAN];
-    }
-  }
-
-  if (defined.length > 0) {
-    const known = vlans.filter(vlan => vlan === DEFAULT_VLAN || defined.includes(vlan));
-    if (known.length === 0) {
-      return {
-        reason: `VLAN ${vlans.join(',')} is not defined on ${bridge.label} (it carries [${defined.join(',')}])`,
-      };
-    }
-    vlans = known;
-  }
-  return { vlans, notes: [] };
 }
 
 /**
@@ -395,11 +268,18 @@ function startLinks(request: L2Request): Set<string> {
   return new Set(own.filter(c => boundInterface(c, from) === undefined).map(c => c.id));
 }
 
-/** Breadth-first search for the device that answers for `wantIp` */
-function walk(request: L2Request): WalkOutcome {
+/**
+ * Breadth-first search for the device that answers for `wantIp`. `without`:
+ * as if spanning tree blocked nothing, or no storm did any harm, to tell
+ * whether one of them is what stops the frame.
+ */
+function walk(request: L2Request, without?: 'blocks' | 'storms'): WalkOutcome {
   const { topo, from, wantIp, packet } = request;
   const byId = devicesById(topo);
   const adjacency = buildAdjacency(topo);
+  const tree = spanningTree(topo);
+  const blocked = without === 'blocks' || tree.blocked.size === 0 ? undefined : tree.blocked;
+  const stormy = without !== 'storms' && tree.stormed.size > 0;
   const allowedStart = startLinks(request);
   const senderVlans = declaredVlans(from);
 
@@ -409,11 +289,18 @@ function walk(request: L2Request): WalkOutcome {
     candidates: [],
     drops: [],
     reached: new Set([from.id]),
+    heldBack: false,
   };
 
   const start: Node = { device: from, frame: { crossedAware: false }, notes: [], tags: [], exitNotes: [] };
   // A VLAN-aware switch speaks for itself from its management VLAN
   if (forwardingRole(from) === 'bridge' && isVlanAware(from)) start.vlan = DEFAULT_VLAN;
+  // A bridge in a storm gets nothing out either
+  const ownStorm = stormy ? stormAt(tree, from.id, start.vlan, undefined) : undefined;
+  if (ownStorm) {
+    outcome.drops.push({ node: start, reason: stormReason(ownStorm.storm, ownStorm.vlans), storm: true });
+    return outcome;
+  }
 
   const queue: Node[] = [start];
   const seen = new Set<string>();
@@ -429,6 +316,12 @@ function walk(request: L2Request): WalkOutcome {
       if (node === start && !allowedStart.has(connection.id)) continue;
       const next = byId.get(neighborId);
       if (!next) continue;
+
+      // ── spanning tree: nothing goes over a cable blocked at either end ──
+      if (blocked?.has(connection.id)) {
+        outcome.heldBack = true;
+        continue;
+      }
 
       const drop = (at: Node, reason: string, unroutable?: Unroutable) =>
         outcome.drops.push({ node: at, reason, link: connection, unroutable });
@@ -521,6 +414,16 @@ function walk(request: L2Request): WalkOutcome {
             notes: [...entered.notes],
             tags: vlan === undefined ? [] : [`VLAN ${vlan}`],
           };
+          const storm = stormy ? stormAt(tree, next.id, vlan, child.frame.tag) : undefined;
+          if (storm) {
+            outcome.drops.push({
+              node: inside,
+              reason: stormReason(storm.storm, storm.vlans),
+              link: connection,
+              storm: true,
+            });
+            continue;
+          }
           // The switch's own (management) address lives in the default VLAN
           if (next.ip === wantIp) {
             if (vlan === undefined || vlan === DEFAULT_VLAN) {
@@ -679,13 +582,18 @@ function takenBeyond(request: L2Request, symbol: NetworkDevice): boolean {
 }
 
 /** Hops and notes of the way to `node`, sender excluded */
-function describePath(node: Node): { hops: L2Hop[]; notes: string[] } {
+function describePath(topo: Topology, node: Node): { hops: L2Hop[]; notes: string[] } {
   const path = nodePath(node);
   const hops: L2Hop[] = [];
   const notes: string[] = [];
+  const opened = openedEnds(topo);
   for (let i = 1; i < path.length; i++) {
     const current = path[i];
     if (current.unbound) notes.push(current.unbound);
+    // A port that the failures opened carries the frame: on a real network
+    // the tree takes its time to settle
+    const end = current.link && opened?.get(current.link.id);
+    if (current.link && end) notes.push(`${endName(topo, current.link, end)} ${CONVERGENCE}`);
     // What the previous device decided on this way out belongs to its hop
     if (i > 1) hops[hops.length - 1].notes.push(...current.exitNotes);
     notes.push(...current.exitNotes, ...current.notes);
@@ -698,9 +606,14 @@ function describePath(node: Node): { hops: L2Hop[]; notes: string[] } {
   return { hops, notes };
 }
 
-function success(node: Node, match: L2Success['match'], leadNotes: string[] = []): L2Success {
+function success(
+  topo: Topology,
+  node: Node,
+  match: L2Success['match'],
+  leadNotes: string[] = []
+): L2Success {
   const path = nodePath(node);
-  const { hops, notes } = describePath(node);
+  const { hops, notes } = describePath(topo, node);
   return {
     ok: true,
     device: node.device,
@@ -713,18 +626,27 @@ function success(node: Node, match: L2Success['match'], leadNotes: string[] = []
   };
 }
 
-function failure(reason: string, node: Node | undefined, unroutable?: Unroutable): L2Failure {
-  const result: L2Failure = node
-    ? { ok: false, reason, path: describePath(node).hops, notes: describePath(node).notes }
-    : { ok: false, reason, path: [], notes: [] };
+function failure(
+  topo: Topology,
+  reason: string,
+  node: Node | undefined,
+  unroutable?: Unroutable
+): L2Failure {
+  const { hops, notes } = node ? describePath(topo, node) : { hops: [], notes: [] };
+  const result: L2Failure = { ok: false, reason, path: hops, notes };
   if (unroutable) result.unroutable = unroutable;
   return result;
 }
 
-/** Shortest physical way from the sender to `targetId`, as device ids (sender first) */
+/**
+ * Shortest physical way from the sender to `targetId`, as device ids (sender
+ * first): over any cable, also one that is broken (it may be the reason),
+ * but not over one that spanning tree blocks (no frame was ever to take it)
+ */
 function physicalRoute(request: L2Request, targetId: string): string[] | undefined {
   const { topo, from } = request;
   const adjacency = buildAdjacency(topo);
+  const { blocked } = spanningTree(topo);
   const allowedStart = startLinks(request);
   const parents = new Map<string, string>();
   const visited = new Set([from.id]);
@@ -733,7 +655,7 @@ function physicalRoute(request: L2Request, targetId: string): string[] | undefin
     const currentId = queue[head];
     for (const { neighborId, connection } of adjacency.get(currentId) ?? []) {
       if (currentId === from.id && !allowedStart.has(connection.id)) continue;
-      if (visited.has(neighborId)) continue;
+      if (visited.has(neighborId) || blocked.has(connection.id)) continue;
       visited.add(neighborId);
       parents.set(neighborId, currentId);
       if (neighborId === targetId) {
@@ -798,6 +720,76 @@ function gatewayMismatch(request: L2Request, router: Node): string {
   return `${sender.uses}, but ${where} on its network is ${arrival.ip}`;
 }
 
+/** What a kind of question settles for when a search found nobody who has the address */
+type Settle = (outcome: WalkOutcome) => Node | undefined;
+
+/**
+ * What keeps the frame from getting through, when it is a storm or spanning
+ * tree: without it, the search finds the device that answers, or somebody to
+ * settle for where now there is nobody. Undefined when neither is the reason.
+ */
+function heldBack(request: L2Request, outcome: WalkOutcome, settle: Settle = () => undefined): L2Failure | undefined {
+  const { topo } = request;
+  const settled = settle(outcome) !== undefined;
+  const otherwise = (without: 'blocks' | 'storms'): Node | undefined => {
+    const free = walk(request, without);
+    return free.found ?? (settled ? undefined : settle(free));
+  };
+
+  if (outcome.drops.some(drop => drop.storm)) {
+    const node = otherwise('storms');
+    const hit = node && stormOn(topo, node);
+    if (hit) return failure(topo, hit.reason, hit.node);
+  }
+  if (outcome.heldBack) {
+    const node = otherwise('blocks');
+    const cut = node && blockOn(request, node);
+    if (cut) return failure(topo, cut.reason, cut.node);
+  }
+  return undefined;
+}
+
+/** The first storm on the way to `node`, and where it drops the frame */
+function stormOn(topo: Topology, node: Node): { reason: string; node: Node } | undefined {
+  const tree = spanningTree(topo);
+  for (const step of nodePath(node)) {
+    const hit = stormAt(tree, step.device.id, step.vlan, step.frame.tag);
+    if (hit) return { reason: stormReason(hit.storm, hit.vlans), node: step };
+  }
+  return undefined;
+}
+
+/**
+ * The first blocked end on the way to `node`, named with the VLAN the frame
+ * is in there, and where the frame stops: at the device before the cable
+ * when that is the blocked end, else at the one after it
+ */
+function blockOn(request: L2Request, node: Node): { reason: string; node: Node } | undefined {
+  const { topo, from } = request;
+  const { blocked } = spanningTree(topo);
+  for (const step of nodePath(node)) {
+    const { link, prev } = step;
+    const ends = link && blocked.get(link.id);
+    if (!link || !prev || !ends) continue;
+    const near = link.source === prev.device.id ? 'source' : 'target';
+    const far = near === 'source' ? 'target' : 'source';
+    const end = ends.has(near) ? near : far;
+
+    const { frame } = step;
+    const declared = frame.crossedAware ? [] : declaredVlans(from);
+    const vlan =
+      prev.vlan ?? frame.tag ?? frame.accessVlan ?? (declared.length === 1 ? declared[0] : undefined);
+    const what = vlan === undefined ? 'the traffic does' : `VLAN ${vlan} does`;
+    return {
+      reason:
+        `${what} not get through: ${endName(topo, link, end)}, on the only way that carries it, ` +
+        `is blocked by spanning tree`,
+      node: end === near ? prev : step,
+    };
+  }
+  return undefined;
+}
+
 /** Turn a search that found nobody into the most useful explanation */
 function explain(request: L2Request, outcome: WalkOutcome): L2Failure {
   const { topo, from, wantIp, purpose, target, sender } = request;
@@ -825,7 +817,7 @@ function explain(request: L2Request, outcome: WalkOutcome): L2Failure {
     route,
     drop => drop.link !== undefined && ownerLinks.has(drop.link.id)
   );
-  if (dropped) return failure(dropped.reason, dropped.node, dropped.unroutable);
+  if (dropped) return failure(topo, dropped.reason, dropped.node, dropped.unroutable);
 
   // 2. An end device sits in the way
   const blockingHost = firstOnRoute(
@@ -835,6 +827,7 @@ function explain(request: L2Request, outcome: WalkOutcome): L2Failure {
   );
   if (blockingHost) {
     return failure(
+      topo,
       `${blockingHost.device.label} is an end device: it does not forward traffic for others`,
       blockingHost
     );
@@ -845,6 +838,7 @@ function explain(request: L2Request, outcome: WalkOutcome): L2Failure {
     const blockingRouter = firstOnRoute(outcome.routers, arrivalLink, route);
     if (blockingRouter) {
       return failure(
+        topo,
         `${target.label} (${wantIp}) is addressed inside the network of ${from.label} but sits ` +
           `behind ${blockingRouter.device.label}: a router does not pass traffic within one network`,
         blockingRouter
@@ -853,7 +847,7 @@ function explain(request: L2Request, outcome: WalkOutcome): L2Failure {
   } else {
     // 3. A router is there, on another address
     const router = firstOnRoute(outcome.routers, arrivalLink, route) ?? outcome.routers[0];
-    if (router) return failure(gatewayMismatch(request, router), undefined);
+    if (router) return failure(topo, gatewayMismatch(request, router), undefined);
 
     // 4. Nothing on this network can route at all, and the destination is right here
     const targetHere = outcome.hosts.find(host => host.device.id === target.id);
@@ -862,6 +856,7 @@ function explain(request: L2Request, outcome: WalkOutcome): L2Failure {
       const sourceNet = getNetworkAddress(sender.ip, sender.mask);
       const targetNet = getNetworkAddress(destinationIp, targetMask(target, destinationIp));
       return failure(
+        topo,
         `no router between subnets ${sourceNet} and ${targetNet} — L2 devices cannot route`,
         targetHere.prev?.prev ? targetHere.prev : undefined
       );
@@ -870,10 +865,11 @@ function explain(request: L2Request, outcome: WalkOutcome): L2Failure {
 
   // 5. Whatever was dropped anywhere, else nobody is there
   if (outcome.drops.length > 0) {
-    const [first] = outcome.drops;
-    return failure(first.reason, first.node, first.unroutable);
+    const first = outcome.drops.find(drop => drop.storm) ?? outcome.drops[0];
+    return failure(topo, first.reason, first.node, first.unroutable);
   }
   return failure(
+    topo,
     purpose === 'deliver'
       ? `${target.label} (${wantIp}) does not answer on the network of ${from.label}`
       : `${sender.uses}: no device has that address on its network`,
@@ -894,14 +890,23 @@ function targetMask(device: NetworkDevice, ip: string): string {
  */
 export function resolveOnLink(request: L2Request): L2Result {
   if (request.egress && startLinks(request).size === 0) {
-    return failure(`${interfaceOn(request.egress, request.from)} has no cable attached`, undefined);
+    return failure(
+      request.topo,
+      `${interfaceOn(request.egress, request.from)} has no cable attached`,
+      undefined
+    );
   }
   const outcome = walk(request);
-  if (outcome.found) return success(outcome.found, 'address');
+  if (outcome.found) return success(request.topo, outcome.found, 'address');
+
+  const unverified = (searched: WalkOutcome) =>
+    request.purpose === 'next-hop' ? searched.candidates[0]?.node : undefined;
+  const held = heldBack(request, outcome, unverified);
+  if (held) return held;
 
   if (request.purpose === 'next-hop' && outcome.candidates.length > 0) {
     const { node, note } = outcome.candidates[0];
-    return success(node, 'unverified', [note]);
+    return success(request.topo, node, 'unverified', [note]);
   }
   return explain(request, outcome);
 }
@@ -940,7 +945,39 @@ export function broadcastReach(
   from: NetworkDevice,
   egress?: DeviceInterface
 ): BroadcastReach {
-  const request: L2Request = {
+  const request = broadcastRequest(topo, from, egress);
+  if (startLinks(request).size === 0) return { cabled: false, listeners: [] };
+  return { cabled: true, listeners: listenersOf(request, walk(request)).map(({ listener }) => listener) };
+}
+
+/**
+ * Why a broadcast (see broadcastReach) does not get to a listener it is
+ * for: a storm, or a VLAN that spanning tree cuts off. Undefined when no
+ * `wanted` listener would hear it without them either.
+ */
+export function broadcastHeldBack(
+  topo: Topology,
+  from: NetworkDevice,
+  egress: DeviceInterface | undefined,
+  wanted: (listener: Listener) => boolean
+): string | undefined {
+  const request = broadcastRequest(topo, from, egress);
+  const outcome = walk(request);
+  const otherwise = (without: 'blocks' | 'storms') =>
+    listenersOf(request, walk(request, without)).find(({ listener }) => wanted(listener))?.node;
+
+  if (outcome.drops.some(drop => drop.storm)) {
+    const node = otherwise('storms');
+    const hit = node && stormOn(topo, node);
+    if (hit) return hit.reason;
+  }
+  if (!outcome.heldBack) return undefined;
+  const node = otherwise('blocks');
+  return node && blockOn(request, node)?.reason;
+}
+
+function broadcastRequest(topo: Topology, from: NetworkDevice, egress: DeviceInterface | undefined): L2Request {
+  return {
     topo,
     from,
     egress,
@@ -950,11 +987,13 @@ export function broadcastReach(
     packet: { sourceIp: '0.0.0.0', destinationIp: BROADCAST, service: 'ping', returnTraffic: false },
     sender: { ip: '0.0.0.0', mask: '0.0.0.0', uses: `${from.label} broadcasts` },
   };
-  if (startLinks(request).size === 0) return { cabled: false, listeners: [] };
+}
 
-  const outcome = walk(request);
+/** Who heard a broadcast, each interface once, with the way it got there */
+function listenersOf(request: L2Request, outcome: WalkOutcome): Array<{ listener: Listener; node: Node }> {
+  const { from } = request;
   const senderVlans = declaredVlans(from);
-  const listeners: Listener[] = [];
+  const listeners: Array<{ listener: Listener; node: Node }> = [];
   const heard = new Set<string>();
   for (const node of [...outcome.routers, ...outcome.hosts]) {
     // (a second card of the sender, on the same network, is not somebody else)
@@ -965,9 +1004,9 @@ export function broadcastReach(
     const key = `${node.device.id}|${node.arrival?.key ?? ''}`;
     if (heard.has(key)) continue;
     heard.add(key);
-    listeners.push({ device: node.device, arrival: node.arrival });
+    listeners.push({ listener: { device: node.device, arrival: node.arrival }, node });
   }
-  return { cabled: true, listeners };
+  return listeners;
 }
 
 /**
@@ -979,29 +1018,36 @@ export function broadcastReach(
  * properly from there.
  */
 export function forwardAssumed(request: L2Request): L2Result {
-  const outcome = walk({ ...request, purpose: 'deliver' });
-  if (outcome.found) return success(outcome.found, 'address');
+  const search: L2Request = { ...request, purpose: 'deliver' };
+  const outcome = walk(search);
+  if (outcome.found) return success(request.topo, outcome.found, 'address');
+
+  // A destination on this side that only a storm or spanning tree keeps off
+  // is not beyond a router
+  const held = heldBack(search, outcome, searched => searched.routers[0]);
+  if (held) return held;
 
   if (outcome.routers.length > 0) {
     // "Closest" over what works: a router cut off from the destination by a
-    // simulated failure is not the one the packet is handed to
+    // simulated failure is not the one the packet is handed to, and the way
+    // there is the one spanning tree leaves open
     const distances = hopDistances(request.topo, request.target.id, { workingOnly: true });
     let chosen = outcome.routers[0];
     for (const router of outcome.routers.slice(1)) {
       const best = distances.get(chosen.device.id) ?? Infinity;
       if ((distances.get(router.device.id) ?? Infinity) < best) chosen = router;
     }
-    return success(chosen, 'handover');
+    return success(request.topo, chosen, 'handover');
   }
-  return explain({ ...request, purpose: 'deliver' }, outcome);
+  return explain(search, outcome);
 }
 
 const DISTANCES = memoSlot('hop distances');
 
 /**
  * Hop distances from `originId` to every device reachable on the drawing.
- * With `workingOnly`, cables that are cut and devices that are down (see
- * ./failures) are not crossed.
+ * With `workingOnly`, cables that are cut, devices that are down (see
+ * ./failures) and cables that spanning tree blocks are not crossed.
  */
 function hopDistances(
   topo: Topology,
@@ -1011,6 +1057,7 @@ function hopDistances(
   // (worked out once per topology and origin while a memo is in force: see ./memo)
   return rememberedFor(DISTANCES, topo, `${originId}|${options.workingOnly ? 'working' : 'all'}`, () => {
     const adjacency = buildAdjacency(topo);
+    const blocked = options.workingOnly ? spanningTree(topo).blocked : undefined;
     const distances = new Map<string, number>([[originId, 0]]);
     const queue = [originId];
     for (let head = 0; head < queue.length; head++) {
@@ -1020,7 +1067,7 @@ function hopDistances(
         if (distances.has(neighborId)) continue;
         if (
           options.workingOnly &&
-          (isLinkCut(topo, connection.id) || isDeviceDown(topo, neighborId))
+          (isLinkCut(topo, connection.id) || isDeviceDown(topo, neighborId) || blocked?.has(connection.id))
         ) {
           continue;
         }

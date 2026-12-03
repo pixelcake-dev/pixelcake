@@ -7,7 +7,8 @@
  * so in the reason of a failed trace, and takes another way when the drawing
  * offers one:
  *
- *  - between switches, the search takes the shortest way that works (see ./l2)
+ *  - between switches, spanning tree settles again on the cables that work,
+ *    and opens a port that it kept blocked (see ./stp)
  *  - a router or a host stops using a route whose interface has no working
  *    cable left, and takes its next route for that destination (see ./trace)
  *

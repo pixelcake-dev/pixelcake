@@ -296,7 +296,7 @@ describe('impactSentence', () => {
 
   it('counts what stops, what goes another way and what stays as it was', () => {
     expect(impactSentence(impact(broken(['SW-Core'])), 'ping')).toBe(
-      'Sul resto della rete (Ping tra i 5 dispositivi finali): 16 comunicazioni su 20 si interrompono, 4 non cambiano.'
+      "Sul resto della rete (Ping tra i 5 dispositivi finali): 16 comunicazioni su 20 si interrompono, 2 passano da un'altra strada, 2 non cambiano."
     );
     expect(impactSentence(impact(broken([], ['link-principale'])), 'ping')).toBe(
       "Sul resto della rete (Ping tra i 5 dispositivi finali): nessuna delle 20 comunicazioni si interrompe, 12 passano da un'altra strada, 8 non cambiano."
@@ -392,7 +392,7 @@ describe('captionOf', () => {
       'Si ferma su SW-Piano-1 (andata). Senza guasti arrivava.',
       'Motivo: SW-Core is down',
       'Guasti simulati: SW-Core e R-Riserva.',
-      'Sul resto della rete (Ping tra i 5 dispositivi finali): 16 comunicazioni su 20 si interrompono, 4 non cambiano.',
+      "Sul resto della rete (Ping tra i 5 dispositivi finali): 16 comunicazioni su 20 si interrompono, 2 passano da un'altra strada, 2 non cambiano.",
     ]);
   });
 
@@ -420,7 +420,7 @@ describe('captionOf', () => {
       tone: null,
       heading: 'Guasto simulato: SW-Core',
       lines: [
-        'Sul resto della rete (Ping tra i 5 dispositivi finali): 16 comunicazioni su 20 si interrompono, 4 non cambiano.',
+        "Sul resto della rete (Ping tra i 5 dispositivi finali): 16 comunicazioni su 20 si interrompono, 2 passano da un'altra strada, 2 non cambiano.",
       ],
     });
     expect(caption(null, broken(['SW-Core', 'R-Riserva'], ['link-principale']))?.heading).toBe(

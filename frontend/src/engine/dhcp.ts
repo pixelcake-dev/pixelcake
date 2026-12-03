@@ -55,8 +55,10 @@ import {
   ownedAddresses,
 } from './addressing';
 import type { Network } from './addressing';
-import { broadcastReach } from './l2';
+import { broadcastHeldBack, broadcastReach } from './l2';
+import type { Listener } from './l2';
 import { addressesMeet } from './conflicts';
+import { withOwnMemo } from './memo';
 
 /** A pool, by the interface it is on */
 export interface DhcpServerRef {
@@ -84,7 +86,8 @@ export interface DhcpLease {
  *  - routes:     its device is a router or a firewall
  *  - disabled:   the card is switched off
  *  - no-cable:   nothing is plugged into it
- *  - no-server:  no pool hears it
+ *  - no-server:  no pool hears it (the reason says so when one would, and
+ *                spanning tree or a broadcast storm keeps the request off it)
  *  - unattached: a server hears it on a cable that is not attached to one of
  *                its interfaces, so which pool answers is not known
  *  - unusable:   the pool that hears it cannot work as written
@@ -430,12 +433,18 @@ function resolve(drawing: NetworkDevice[], connections: NetworkConnection[]): Dh
         continue;
       }
 
-      const hears = (pool: WorkingPool) =>
-        reach.listeners.some(
-          listener => listener.device.id === pool.state.deviceId && listener.arrival?.key === pool.state.interfaceKey
-        );
-      const inReach = pools.filter(hears);
+      const isPool = (listener: Listener, pool: WorkingPool) =>
+        listener.device.id === pool.state.deviceId && listener.arrival?.key === pool.state.interfaceKey;
+      const inReach = pools.filter(pool => reach.listeners.some(listener => isPool(listener, pool)));
       if (inReach.length === 0) {
+        // A server is there, and a storm or spanning tree keeps the request off it
+        const held = broadcastHeldBack(topo, device, iface, listener =>
+          pools.some(pool => isPool(listener, pool))
+        );
+        if (held !== undefined) {
+          unserved.push({ ...card, cause: 'no-server', reason: held });
+          continue;
+        }
         // A server is there, on a cable that says nothing about the interface
         const loose = pools.find(pool =>
           reach.listeners.some(
@@ -564,7 +573,8 @@ export function resolveDhcp(topo: Topology): DhcpResolution {
   const kept = known.get(devices);
   if (kept && kept.connections === connections) return kept.resolution;
 
-  const resolution = resolve(devices, connections);
+  // (every card asks who hears it, of the same cables)
+  const resolution = withOwnMemo(() => resolve(devices, connections));
   known.set(devices, { connections, resolution });
   known.set(resolution.topology.devices, { connections, resolution });
   return resolution;

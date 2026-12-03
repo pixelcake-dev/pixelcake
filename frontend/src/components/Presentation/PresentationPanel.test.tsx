@@ -315,8 +315,9 @@ describe('PresentationPanel — what happens if this breaks', () => {
     const failures = section('Guasti simulati');
     expect(within(failures).getByRole('button', { name: 'Ripara SW-Core' })).toBeInTheDocument();
     expect(failures).toHaveTextContent('16 si interrompono');
-    expect(failures).toHaveTextContent('4 non cambiano');
-    expect(failures).not.toHaveTextContent("da un'altra strada");
+    // the two floors between them: through the core until now, over their own cable since it opened
+    expect(failures).toHaveTextContent("2 passano da un'altra strada");
+    expect(failures).toHaveTextContent('2 non cambiano');
     const groups = [...failures.querySelectorAll('.presentation-impact-groups li')].map(li => li.textContent);
     expect(groups).toEqual([
       'Srv-File → PC-Sede-1PC-Sede-2PC-Filiale-1PC-Filiale-2',
@@ -324,6 +325,9 @@ describe('PresentationPanel — what happens if this breaks', () => {
       'PC-Sede-2 → Srv-FilePC-Filiale-1PC-Filiale-2',
       'PC-Filiale-1 → Srv-FilePC-Sede-1PC-Sede-2',
       'PC-Filiale-2 → Srv-FilePC-Sede-1PC-Sede-2',
+      // and, in their own list, those that go another way
+      'PC-Sede-1 → PC-Sede-2',
+      'PC-Sede-2 → PC-Sede-1',
     ]);
   });
 

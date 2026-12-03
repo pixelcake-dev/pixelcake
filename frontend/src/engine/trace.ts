@@ -83,7 +83,9 @@ import { forwardAssumed, physicallyConnected, privateDestination, resolveOnLink 
 import type { L2Request, L2Result, Unroutable } from './l2';
 import { doesNat, matchForward, natAddress } from './nat';
 import type { NatTranslation } from './nat';
+import { CONVERGENCE } from './stp';
 import { noLeaseReason, withLeases } from './dhcp';
+import { withOwnMemo } from './memo';
 import { conflictAt } from './conflicts';
 
 /** A packet that crosses more layer 3 devices than this is in a loop */
@@ -296,6 +298,11 @@ export function traceRoute(
   drawing: Topology,
   options: TraceOptions = {}
 ): TraceResult {
+  // (every step of the way asks for the spanning tree: once is enough)
+  return withOwnMemo(() => follow(sourceId, targetId, drawing, options));
+}
+
+function follow(sourceId: string, targetId: string, drawing: Topology, options: TraceOptions): TraceResult {
   // A card on DHCP has the address it is leased (see ./dhcp)
   const topo = withLeases(drawing);
   const byId = devicesById(topo);
@@ -438,9 +445,10 @@ export function traceRoute(
 
   const addNotes = (extra: string[]) => {
     for (const note of extra) {
-      // One "per-port rules skipped" is enough to say the trace is partial
-      const skipped = note.endsWith('per-port rules skipped');
-      if (skipped && notes.some(existing => existing.endsWith('per-port rules skipped'))) continue;
+      // One "per-port rules skipped" is enough to say the trace is partial,
+      // and one port that spanning tree had to open says it takes its time
+      const once = ['per-port rules skipped', CONVERGENCE].find(end => note.endsWith(end));
+      if (once !== undefined && notes.some(existing => existing.endsWith(once))) continue;
       if (!notes.includes(note)) notes.push(note);
     }
   };
