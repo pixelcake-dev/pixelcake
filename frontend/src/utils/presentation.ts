@@ -9,7 +9,7 @@
 
 import { icmpArrived, sameWay } from '@/engine';
 import type { IcmpKind } from '@/engine';
-import { icmpStart } from '@/utils/errorTrip';
+import { flowAnimation, icmpStart } from '@/utils/errorTrip';
 import type { FlowResult, ImpactReport, ImpactedFlow } from '@/engine';
 import type { PresentationFlow, PresentationRoute } from '@/store/presentationStore';
 import { getT, type Dictionary } from '@/i18n';
@@ -134,8 +134,8 @@ export interface AnswerIcmp {
  */
 export function answerIcmp(answer: FlowResult, labelOf: (deviceId: string) => string): AnswerIcmp | null {
   const { icmp } = answer;
-  const start = icmpStart(answer);
-  if (!icmp || start === null) return null;
+  if (!icmp || icmpStart(answer) === null) return null;
+  const start = icmpBoardStart(answer, icmp.trace.hops[0].deviceId);
   const words = getT().presentation.icmp;
   const { hops } = icmp.trace;
   const sender = labelOf(icmp.toId);
@@ -165,6 +165,21 @@ export function answerIcmp(answer: FlowResult, labelOf: (deviceId: string) => st
           },
         }),
   };
+}
+
+/**
+ * Where the steps of the error start in the animation the board plays: on
+ * the router, when the error has a stretch of its own there. An error that
+ * never leaves its router has none: its one step is where the router is in
+ * the flow's own way (the last time the packet was there), else where the
+ * flow stopped, so that the packet reaches it.
+ */
+function icmpBoardStart(answer: FlowResult, routerId: string): number {
+  const drawn = flowAnimation(answer).icmpFrom;
+  if (drawn !== null) return drawn;
+  const own = answer.animationPath;
+  const at = own.lastIndexOf(routerId);
+  return at >= 0 ? at : own.length - 1;
 }
 
 /** True when `leg` arrives, through the devices of `previous` in reverse order */
