@@ -15,6 +15,12 @@
  *
  * End devices and addressed routers never carry a frame for others.
  *
+ * A router port with sub-interfaces (a router on a stick) takes a frame by
+ * its VLAN tag: tagged with VLAN 10, it arrives on sub-interface 10 of the
+ * port; untagged, on the port itself. What a sub-interface sends leaves the
+ * port tagged with its VLAN, and the switch at the other end takes it as it
+ * takes a frame from a trunk.
+ *
  * The search is breadth first, in connection order, and takes the shortest
  * way that works. Between switches there is one: spanning tree (see ./stp)
  * blocks the ends of cables that would close a loop, and a blocked end
@@ -38,7 +44,7 @@
 import type { NetworkConnection, NetworkDevice } from '@/types';
 import { areSameNetwork, getNetworkAddress, isValidIP } from '@/utils/ipHelpers';
 import type { Topology } from './types';
-import { boundInterface, listInterfaces } from './interfaces';
+import { boundInterface, cabledInterface, hasSubInterfaces, listInterfaces, subInterfacesOf } from './interfaces';
 import type { DeviceInterface } from './interfaces';
 import { buildAdjacency, connectionsOf, devicesById, forwardingRole, isInternetLike, isPublicInternet } from './topology';
 import { memoSlot, rememberedFor } from './memo';
@@ -120,7 +126,8 @@ export interface L2Request {
   from: NetworkDevice;
   /**
    * Interface the frame leaves by. Undefined for a device addressed at device
-   * level, or one that does not choose (assumed forwarding): any cable.
+   * level, or one that does not choose (assumed forwarding): any cable. A
+   * sub-interface sends over the cables of its port, tagged with its VLAN.
    */
   egress?: DeviceInterface;
   /** Address to find */
@@ -142,7 +149,11 @@ export interface L2Success {
   device: NetworkDevice;
   /** Cable the frame reached it by */
   link?: NetworkConnection;
-  /** Its interface on the cable the frame arrived by (undefined: end not attached) */
+  /**
+   * Its interface on the cable the frame arrived by (undefined: end not
+   * attached); on a router port with sub-interfaces, the one the VLAN tag of
+   * the frame picks
+   */
   arrival?: DeviceInterface;
   /** Interface of the sender the frame left by (undefined: end not attached) */
   departure?: DeviceInterface;
@@ -200,6 +211,50 @@ function declaredVlans(device: NetworkDevice): number[] {
   return forwardingRole(device) === 'bridge' ? [] : (device.vlan ?? []);
 }
 
+/** True when the interface takes and sends frames by their VLAN tag: a sub-interface, or a port that has some */
+function sortsByTag(device: NetworkDevice, iface: DeviceInterface | undefined): boolean {
+  return iface?.kind === 'sub' || (iface?.kind === 'port' && hasSubInterfaces(device, iface.port));
+}
+
+/**
+ * The VLANs the sender declares for the frame (see declaredVlans). None when
+ * it sends from a port with sub-interfaces, or from one of them: the frame is
+ * untagged, or tagged with the VLAN of the sub-interface, and that is all.
+ */
+function senderVlansOf(request: L2Request): number[] {
+  return sortsByTag(request.from, request.egress) ? [] : declaredVlans(request.from);
+}
+
+/** The frame as the sender puts it on the cable: tagged when a sub-interface sends it */
+function startFrame(request: L2Request): Frame {
+  const { from, egress } = request;
+  if (egress?.kind !== 'sub') return { crossedAware: false };
+  return { crossedAware: false, tag: egress.vlan, taggedBy: interfaceOn(cabledInterface(egress), from) };
+}
+
+/**
+ * The interface of an addressed router a frame arrives on by the port `far`,
+ * or the reason the router drops it. On a port with sub-interfaces the VLAN
+ * tag decides: tagged, the sub-interface of that VLAN; untagged, the port
+ * itself, whose address is the untagged network. Any other port, or an end
+ * not attached (undefined), is the arrival as it is.
+ */
+function routerArrival(
+  router: NetworkDevice,
+  far: DeviceInterface | undefined,
+  frame: Frame
+): { arrival: DeviceInterface | undefined } | { reason: string } {
+  if (far?.kind !== 'port' || !hasSubInterfaces(router, far.port)) return { arrival: far };
+  if (frame.tag === undefined) {
+    if (far.ip === '') return { reason: `${interfaceOn(far, router)} has no address for untagged traffic` };
+    return { arrival: far };
+  }
+  const sub = subInterfacesOf(router, far.port).find(candidate => candidate.vlan === frame.tag);
+  if (!sub) return { reason: `${router.label} has no sub-interface for VLAN ${frame.tag} on ${far.label}` };
+  if (!sub.enabled) return { reason: `${interfaceOn(sub, router)} is disabled` };
+  return { arrival: sub };
+}
+
 /** A router or firewall whose ports carry no address: it cannot route, it lets frames through */
 function isTransparentRouter(device: NetworkDevice): boolean {
   return forwardingRole(device) === 'router' && !hasInterfaceAddresses(device);
@@ -211,6 +266,12 @@ function isTransparentRouter(device: NetworkDevice): boolean {
  */
 function endpointVlanProblem(node: Node, senderVlans: number[], sender: NetworkDevice): string | undefined {
   const endpoint = node.device;
+  // A port with sub-interfaces took the frame by its tag already (see
+  // routerArrival). With the end not attached the port is not known: on a
+  // router that has sub-interfaces it may be one of those, as for any rule
+  // that cannot be verified
+  if (sortsByTag(endpoint, node.arrival)) return undefined;
+  if (!node.arrival && (endpoint.ports ?? []).some(port => hasSubInterfaces(endpoint, port))) return undefined;
   const declared = declaredVlans(endpoint);
   const { frame } = node;
 
@@ -261,7 +322,9 @@ function startLinks(request: L2Request): Set<string> {
   const own = connectionsOf(topo, from.id);
   if (!egress) return new Set(own.map(c => c.id));
 
-  const bound = own.filter(c => boundInterface(c, from)?.key === egress.key);
+  // (a sub-interface sends over the cables of its port)
+  const key = cabledInterface(egress).key;
+  const bound = own.filter(c => boundInterface(c, from)?.key === key);
   if (bound.length > 0) return new Set(bound.map(c => c.id));
   // Nothing is attached to that interface: the frame can only be on a cable
   // whose end on this device is not attached to any interface
@@ -281,7 +344,7 @@ function walk(request: L2Request, without?: 'blocks' | 'storms'): WalkOutcome {
   const blocked = without === 'blocks' || tree.blocked.size === 0 ? undefined : tree.blocked;
   const stormy = without !== 'storms' && tree.stormed.size > 0;
   const allowedStart = startLinks(request);
-  const senderVlans = declaredVlans(from);
+  const senderVlans = senderVlansOf(request);
 
   const outcome: WalkOutcome = {
     routers: [],
@@ -292,7 +355,7 @@ function walk(request: L2Request, without?: 'blocks' | 'storms'): WalkOutcome {
     heldBack: false,
   };
 
-  const start: Node = { device: from, frame: { crossedAware: false }, notes: [], tags: [], exitNotes: [] };
+  const start: Node = { device: from, frame: startFrame(request), notes: [], tags: [], exitNotes: [] };
   // A VLAN-aware switch speaks for itself from its management VLAN
   if (forwardingRole(from) === 'bridge' && isVlanAware(from)) start.vlan = DEFAULT_VLAN;
   // A bridge in a storm gets nothing out either
@@ -363,7 +426,8 @@ function walk(request: L2Request, without?: 'blocks' | 'storms'): WalkOutcome {
         prev: node,
         link: connection,
         arrival: far,
-        departure: near,
+        // (what a sub-interface sends leaves by it, over the cable of its port)
+        departure: node === start && request.egress?.kind === 'sub' ? request.egress : near,
         frame: left.frame,
         notes: [],
         tags: [],
@@ -442,7 +506,14 @@ function walk(request: L2Request, without?: 'blocks' | 'storms'): WalkOutcome {
       }
 
       if (role === 'router' && hasInterfaceAddresses(next)) {
-        const owns = far ? far.ip === wantIp : ownedAddresses(next).includes(wantIp);
+        // On a port with sub-interfaces the VLAN tag says which one the frame arrives on
+        const entry = routerArrival(next, far, child.frame);
+        if ('reason' in entry) {
+          drop(child, entry.reason);
+          continue;
+        }
+        child.arrival = entry.arrival;
+        const owns = entry.arrival ? entry.arrival.ip === wantIp : ownedAddresses(next).includes(wantIp);
         if (owns) {
           if (answer()) return outcome;
           continue;
@@ -765,7 +836,7 @@ function stormOn(topo: Topology, node: Node): { reason: string; node: Node } | u
  * when that is the blocked end, else at the one after it
  */
 function blockOn(request: L2Request, node: Node): { reason: string; node: Node } | undefined {
-  const { topo, from } = request;
+  const { topo } = request;
   const { blocked } = spanningTree(topo);
   for (const step of nodePath(node)) {
     const { link, prev } = step;
@@ -776,7 +847,7 @@ function blockOn(request: L2Request, node: Node): { reason: string; node: Node }
     const end = ends.has(near) ? near : far;
 
     const { frame } = step;
-    const declared = frame.crossedAware ? [] : declaredVlans(from);
+    const declared = frame.crossedAware ? [] : senderVlansOf(request);
     const vlan =
       prev.vlan ?? frame.tag ?? frame.accessVlan ?? (declared.length === 1 ? declared[0] : undefined);
     const what = vlan === undefined ? 'the traffic does' : `VLAN ${vlan} does`;
@@ -892,7 +963,8 @@ export function resolveOnLink(request: L2Request): L2Result {
   if (request.egress && startLinks(request).size === 0) {
     return failure(
       request.topo,
-      `${interfaceOn(request.egress, request.from)} has no cable attached`,
+      // (a sub-interface has the cables of its port)
+      `${interfaceOn(cabledInterface(request.egress), request.from)} has no cable attached`,
       undefined
     );
   }
@@ -992,7 +1064,7 @@ function broadcastRequest(topo: Topology, from: NetworkDevice, egress: DeviceInt
 /** Who heard a broadcast, each interface once, with the way it got there */
 function listenersOf(request: L2Request, outcome: WalkOutcome): Array<{ listener: Listener; node: Node }> {
   const { from } = request;
-  const senderVlans = declaredVlans(from);
+  const senderVlans = senderVlansOf(request);
   const listeners: Array<{ listener: Listener; node: Node }> = [];
   const heard = new Set<string>();
   for (const node of [...outcome.routers, ...outcome.hosts]) {
