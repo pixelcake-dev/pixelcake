@@ -7,10 +7,12 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, render } from '@testing-library/react';
+import { Position, ReactFlowProvider } from 'reactflow';
 import { useNetworkStore } from '@/store/networkStore';
 import { usePresentationStore } from '@/store/presentationStore';
 import { useSimulationStore } from '@/store/simulationStore';
 import { link, port, switchWith } from '@/test/networkFixtures';
+import CustomEdge from './CustomEdge';
 import PacketAnimation from './PacketAnimation';
 
 vi.mock('reactflow', async (importOriginal) => ({
@@ -104,6 +106,73 @@ describe('PacketAnimation — the error going back', () => {
     expect(simulation().isRunning).toBe(false);
     expect(simulation().icmpFrom).toBeNull();
     expect(simulation().answer).toEqual({ arrives: false, deviceId: 'b' });
+  });
+
+  it('during the stop before the error, the packet of the flow does not run its last cable again', async () => {
+    // a – b – c cabled; the packet a → b → c → b is dropped on b, the error starts on c (the router)
+    // and goes back c → b → a. The stop on b has no cable: the error appears on c as a new packet
+    const cables = [link('a', 'b', { id: 'ab' }), link('b', 'c', { id: 'bc' })];
+    useNetworkStore.setState({ connections: cables });
+    const x = { a: 0, b: 300, c: 600 };
+    const started: { cable: string | null | undefined; hop: number; error: boolean; from: string | null }[] = [];
+    const beginElement = vi.fn(function (this: SVGElement) {
+      started.push({
+        cable: this.closest('[data-cable]')?.getAttribute('data-cable'),
+        hop: simulation().currentHop,
+        error: this.parentElement?.getAttribute('data-error') === 'true',
+        from: simulation().activeDeviceId,
+      });
+    });
+    // (jsdom has no SMIL: the start of a packet on its cable is watched here)
+    const original = Object.getOwnPropertyDescriptor(SVGElement.prototype, 'beginElement');
+    Object.defineProperty(SVGElement.prototype, 'beginElement', { value: beginElement, configurable: true });
+    try {
+      render(
+        <ReactFlowProvider>
+          <PacketAnimation />
+          <svg>
+            {cables.map((cable) => (
+              <g key={cable.id} data-cable={cable.id}>
+                <CustomEdge
+                  id={cable.id}
+                  source={cable.source}
+                  target={cable.target}
+                  sourceX={x[cable.source as 'a' | 'b'] + 100}
+                  sourceY={40}
+                  targetX={x[cable.target as 'b' | 'c']}
+                  targetY={40}
+                  sourcePosition={Position.Right}
+                  targetPosition={Position.Left}
+                  data={cable}
+                />
+              </g>
+            ))}
+          </svg>
+        </ReactFlowProvider>
+      );
+      act(() => {
+        simulation().startSimulation(['a', 'b', 'c', 'b', 'c', 'b', 'a'], 'ping', ['ab', 'bc', 'bc', '', 'bc', 'ab'], null, 4);
+      });
+      // what is on the board, a moment at a time, while the packet stops on b before the error
+      const duringTheStop: (string | null)[] = [];
+      for (let ms = 0; ms < 20_000 && simulation().isRunning; ms += 10) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(10);
+        });
+        if (simulation().isRunning && simulation().currentHop === 3) {
+          duringTheStop.push(simulation().currentConnectionId);
+        }
+      }
+      expect(duringTheStop.length).toBeGreaterThan(0);
+      expect(new Set(duringTheStop)).toEqual(new Set([null]));
+      // no packet starts on b – c at the stop; the red one leaves c at the next hop
+      expect(started.map(({ cable, hop }) => `${cable}@${hop}`)).toEqual(['ab@0', 'bc@1', 'bc@2', 'bc@4', 'ab@5']);
+      expect(started.find(({ hop }) => hop === 4)).toEqual({ cable: 'bc', hop: 4, error: true, from: 'c' });
+      expect(started.filter(({ hop }) => hop < 4).every(({ error }) => !error)).toBe(true);
+    } finally {
+      if (original) Object.defineProperty(SVGElement.prototype, 'beginElement', original);
+      else delete (SVGElement.prototype as { beginElement?: unknown }).beginElement;
+    }
   });
 
   it('a run with no error has none marked', () => {
