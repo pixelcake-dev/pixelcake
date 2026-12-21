@@ -149,8 +149,9 @@ const PortEditor: React.FC<PortEditorProps> = ({
   const t = useT();
   const say = t.interfaces.port;
   const fields = t.interfaces.fields;
-  const isSwitch = deviceType === 'Switch';
-  const isFirewall = deviceType === 'Firewall';
+  // read as the engine reads the type, so a custom "Core Switch" or "Edge Firewall" counts
+  const isSwitch = deviceType.toLowerCase().includes('switch');
+  const isFirewall = deviceType.toLowerCase().includes('firewall');
   const addressed = portsCarryAddress(deviceType);
   const mode: PortType = port.portType ?? (isSwitch ? 'access' : 'lan');
   const problems = portProblems(deviceType, port);
