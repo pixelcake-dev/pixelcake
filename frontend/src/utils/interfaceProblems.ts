@@ -5,20 +5,30 @@
  * left empty). The window edits its ports and cards in place and saves them
  * all together: nothing here knows of React. What is wrong is said in the
  * language of the interface at the moment it is asked.
+ *
+ * The sub-interfaces of a router or firewall port (a router on a stick) are
+ * checked and tidied here too, as part of their port.
  */
 
 import { getT } from '@/i18n';
 import { isValidIP } from '@/utils/ipHelpers';
 import { isBlankPool, nicPoolProblemText, portPoolProblemText, tidyPool } from '@/utils/dhcpLabels';
 import { dnsServerProblem } from '@/utils/networkConfigValidation';
-import type { NetworkInterfaceCard, Port } from '@/types';
+import { DEFAULT_MASK, formatNetwork, networkContains, networkOf, numberToIp } from '@/engine/addressing';
+import { isL3Type } from '@/engine/topology';
+import type { Network } from '@/engine/addressing';
+import type { NetworkInterfaceCard, Port, SubInterface } from '@/types';
 
 /** Mask given to an addressed port when the field is left empty */
 export const DEFAULT_PORT_SUBNET = '255.255.255.0';
 
-/** The ports of a router and of a firewall carry an address; those of a switch do not */
+/**
+ * The ports of a router and of a firewall carry an address; those of a switch
+ * do not. The test is the engine's: any type that contains router or
+ * firewall, so a custom "Edge Router" counts.
+ */
 export function portsCarryAddress(deviceType: string): boolean {
-  return deviceType === 'Router' || deviceType === 'Firewall';
+  return isL3Type(deviceType);
 }
 
 export interface PortProblems {
@@ -27,10 +37,12 @@ export interface PortProblems {
   vlan?: string;
   /** The DHCP server of the port */
   pool?: string;
+  /** The native VLAN of a switch trunk */
+  nativeVlan?: string;
 }
 
-/** The address of a port as it is kept: none, or an address with a mask */
-function keptAddress(port: Port): Pick<Port, 'ip' | 'subnet'> {
+/** The address of a port or a sub-interface as it is kept: none, or an address with a mask */
+function keptAddress(port: Pick<Port, 'ip' | 'subnet'>): Pick<Port, 'ip' | 'subnet'> {
   const ip = (port.ip ?? '').trim();
   const subnet = (port.subnet ?? '').trim();
   return { ip: ip || undefined, subnet: ip ? subnet || DEFAULT_PORT_SUBNET : undefined };
@@ -56,8 +68,123 @@ export function portProblems(deviceType: string, port: Port): PortProblems {
   if (deviceType === 'Switch' && typeof port.vlan === 'number' && !isVlanNumber(port.vlan)) {
     problems.vlan = t.interfaces.problems.notVlan(port.vlan);
   }
+  if (!portsCarryAddress(deviceType) && port.nativeVlan !== undefined) {
+    const native = nativeVlanProblem(port.nativeVlan);
+    if (native) problems.nativeVlan = native;
+  }
   return problems;
 }
+
+/** What is wrong with the native VLAN typed for a trunk; undefined when it is fine or not set */
+export function nativeVlanProblem(nativeVlan: number | undefined): string | undefined {
+  if (nativeVlan === undefined) return undefined;
+  return isVlanNumber(nativeVlan) ? undefined : getT().interfaces.problems.notVlan(nativeVlan);
+}
+
+export interface SubinterfaceProblems {
+  /** The VLAN: not a VLAN, or already on another sub-interface of the port */
+  vlan?: string;
+  /** The address or the mask */
+  address?: string;
+  /** The DHCP server of the sub-interface */
+  pool?: string;
+  /** The network is, or overlaps, that of another interface of the same device */
+  overlap?: string;
+}
+
+/** The network of an addressed interface as kept (a mask left empty is the default one), or undefined */
+function keptNetwork(ip: string | undefined, subnet: string | undefined): Network | undefined {
+  const address = (ip ?? '').trim();
+  if (!address || !isValidIP(address)) return undefined;
+  const mask = (subnet ?? '').trim();
+  return networkOf(address, mask && isValidIP(mask) ? mask : DEFAULT_MASK);
+}
+
+/** True when the two networks share an address: one holds the other */
+function networksOverlap(a: Network, b: Network): boolean {
+  return networkContains(a, numberToIp(b.address)) || networkContains(b, numberToIp(a.address));
+}
+
+/**
+ * The first interface of the device, other than the sub-interface asked
+ * about (number `index` of `port`), whose network overlaps `network`, as the
+ * words of a sentence: `port 2 (192.168.10.0/24)`
+ */
+function overlappingInterface(
+  ports: Port[],
+  port: Port,
+  index: number,
+  nics: NetworkInterfaceCard[],
+  network: Network
+): string | undefined {
+  const say = getT().common.interfaces;
+  const clash = (label: string, ip: string | undefined, subnet: string | undefined) => {
+    const other = keptNetwork(ip, subnet);
+    return other && networksOverlap(network, other) ? `${label} (${formatNetwork(other)})` : undefined;
+  };
+  for (const candidate of ports) {
+    const label = say.portInSentence(candidate.id);
+    const found = clash(label, candidate.ip, candidate.subnet);
+    if (found) return found;
+    const subinterfaces = candidate.subinterfaces ?? [];
+    for (let position = 0; position < subinterfaces.length; position++) {
+      if (candidate === port && position === index) continue;
+      const other = subinterfaces[position];
+      const foundSub = clash(`${label}.${other.vlan}`, other.ip, other.subnet);
+      if (foundSub) return foundSub;
+    }
+  }
+  for (const nic of nics) {
+    const found = clash(say.cardInSentence(nic.name), nic.ip, nic.subnet);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/**
+ * What is wrong with sub-interface number `index` of `port`, as typed: its
+ * VLAN, its address or mask, its DHCP server, and whether its network is, or
+ * overlaps, the network of another interface of the same device (`ports` and
+ * `nics` are all of them). An empty object when it is fine.
+ */
+export function subinterfaceProblems(
+  deviceType: string,
+  ports: Port[],
+  port: Port,
+  index: number,
+  nics: NetworkInterfaceCard[] = []
+): SubinterfaceProblems {
+  const t = getT();
+  const sub = port.subinterfaces?.[index];
+  const problems: SubinterfaceProblems = {};
+  if (!sub) return problems;
+  if (!isVlanNumber(sub.vlan)) {
+    problems.vlan = t.interfaces.problems.notVlan(Number.isNaN(sub.vlan) ? '' : String(sub.vlan));
+  } else if (port.subinterfaces?.some((other, position) => position !== index && other.vlan === sub.vlan)) {
+    problems.vlan = t.interfaces.problems.subVlanRepeated(sub.vlan);
+  }
+
+  const ip = (sub.ip ?? '').trim();
+  const subnet = (sub.subnet ?? '').trim();
+  if (ip && !isValidIP(ip)) problems.address = t.common.validation.notIPv4(ip);
+  else if (subnet && !isValidIP(subnet)) problems.address = t.interfaces.problems.notSubnetMask(subnet);
+  else if (!ip && subnet) problems.address = t.interfaces.problems.addressOrNoMask;
+
+  const pool = sub.dhcpServer;
+  if (pool && !isBlankPool(pool)) {
+    // The pool is read against the network of the sub-interface, as against that of a port
+    const problem = portPoolProblemText(deviceType, { id: port.id, enabled: true, ...keptAddress(sub) }, pool);
+    if (problem) problems.pool = problem;
+  }
+
+  const network = problems.address ? undefined : keptNetwork(sub.ip, sub.subnet);
+  if (network) {
+    const other = overlappingInterface(ports, port, index, nics, network);
+    if (other) problems.overlap = t.interfaces.problems.networkOverlaps(formatNetwork(network), other);
+  }
+  return problems;
+}
+
 
 /**
  * A port as the device keeps it: names and notes trimmed (none when left
@@ -75,8 +202,26 @@ export function tidyPort(deviceType: string, port: Port): Port {
     if (port.dhcpServer) {
       patch.dhcpServer = isBlankPool(port.dhcpServer) ? undefined : tidyPool(port.dhcpServer);
     }
+    if (port.subinterfaces) {
+      const kept = port.subinterfaces.map(tidySubinterface);
+      patch.subinterfaces = kept.length > 0 ? kept : undefined;
+    }
   }
   return withPatch(port, patch);
+}
+
+/**
+ * A sub-interface as the port keeps it: the notes trimmed, an address with
+ * its mask or neither, the DHCP range trimmed and not there at all when it
+ * was never typed. The same object when nothing changes.
+ */
+export function tidySubinterface(sub: SubInterface): SubInterface {
+  const pool = sub.dhcpServer;
+  return withPatch(sub, {
+    ...keptAddress(sub),
+    description: sub.description?.trim() || undefined,
+    dhcpServer: pool && !isBlankPool(pool) ? tidyPool(pool) : undefined,
+  });
 }
 
 export interface NicProblems {
@@ -138,9 +283,20 @@ export function firstInterfaceProblem(
 ): string | undefined {
   const say = getT().interfaces.problems;
   for (const port of ports) {
-    const { address, vlan } = portProblems(deviceType, port);
-    const problem = address ?? vlan;
+    const { address, vlan, nativeVlan } = portProblems(deviceType, port);
+    const problem = address ?? vlan ?? nativeVlan;
     if (problem) return say.ofPort(port.id, problem);
+  }
+  if (portsCarryAddress(deviceType)) {
+    for (const port of ports) {
+      for (let index = 0; index < (port.subinterfaces?.length ?? 0); index++) {
+        const { vlan, address, overlap } = subinterfaceProblems(deviceType, ports, port, index, nics);
+        const problem = vlan ?? address ?? overlap;
+        if (!problem) continue;
+        const sub = port.subinterfaces![index];
+        return isVlanNumber(sub.vlan) ? say.ofSubinterface(port.id, sub.vlan, problem) : say.ofPort(port.id, problem);
+      }
+    }
   }
   const names = new Set<string>();
   for (const nic of nics) {
