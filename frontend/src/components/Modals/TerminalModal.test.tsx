@@ -384,6 +384,37 @@ describe('TerminalModal', () => {
     expect(screen.getByLabelText('Riga di comando del terminale')).toBeInTheDocument();
   });
 
+  it('hands the board the place where the ICMP error starts, and none when there is no error', () => {
+    const input = openTerminal();
+    executeCommandMock.mockImplementationOnce((_rawInput, context) => ({
+      lines: [{ text: 'Pinging...', tone: 'muted' }],
+      context,
+      liveTrace: {
+        animationPath: ['dev-0', 'dev-1', 'dev-2', 'dev-1', 'dev-0'],
+        animationLinks: ['conn-1', 'conn-2', 'conn-2', 'conn-1'],
+        flowModel: 'ping',
+        hopLines: [],
+        finalLines: [{ text: 'Reply from 10.0.0.1: Destination net unreachable.', tone: 'error' }],
+        icmpFrom: 2,
+      },
+    }));
+    typeCommand(input, 'ping c from a');
+    expect(useSimulationStore.getState().path).toEqual(['dev-0', 'dev-1', 'dev-2', 'dev-1', 'dev-0']);
+    expect(useSimulationStore.getState().icmpFrom).toBe(2);
+    act(() => {
+      useSimulationStore.getState().stopSimulation();
+    });
+
+    executeCommandMock.mockImplementationOnce((_rawInput, context) => ({
+      lines: [{ text: 'Pinging...', tone: 'muted' }],
+      context,
+      liveTrace: { animationPath: ['dev-0', 'dev-1'], flowModel: 'ping', hopLines: [], finalLines: [] },
+    }));
+    typeCommand(screen.getByLabelText<HTMLInputElement>('Riga di comando del terminale'), 'ping b from a');
+    expect(useSimulationStore.getState().isRunning).toBe(true);
+    expect(useSimulationStore.getState().icmpFrom).toBeNull();
+  });
+
   it('prints each line at the stretch of the path the command names (a traceroute), several at once if need be', () => {
     const input = openTerminal();
     executeCommandMock.mockImplementationOnce((_rawInput, context) => ({

@@ -353,9 +353,14 @@ describe('terminal executor — interfaces', () => {
       });
 
       const result = run('ping Web-01 from PC-1');
+      const live = result.liveTrace!;
 
-      expect(result.liveTrace?.animationPath.at(-1)).toBe(web.id);
-      expect(result.liveTrace?.outcome).toEqual({ arrives: false, deviceId: web.id });
+      // the ping's own stretch ends on Web-01; the error of the router then goes back to PC-1
+      expect(live.icmpFrom).toBeTypeOf('number');
+      expect(live.animationPath[live.icmpFrom! - 1]).toBe(web.id);
+      expect(live.animationPath.at(-1)).toBe(device('PC-1').id);
+      // and the lamp is on the device that dropped it
+      expect(live.outcome).toEqual({ arrives: false, deviceId: web.id });
     });
 
     it('a ping that does not even leave: on the device it starts from, at once, with no packet', () => {

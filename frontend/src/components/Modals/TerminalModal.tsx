@@ -352,7 +352,7 @@ const TerminalModal = () => {
     // subscription above reveal the output hop by hop. The prompt stays
     // blocked (isBusy) until the run completes or Ctrl+C interrupts it.
     if (result.liveTrace) {
-      const { animationPath, animationLinks, flowModel, hopLines, hopAt, finalLines, lookup, outcome } =
+      const { animationPath, animationLinks, flowModel, hopLines, hopAt, finalLines, lookup, outcome, icmpFrom } =
         result.liveTrace;
       const simulation = useSimulationStore.getState();
       if (simulation.isRunning) {
@@ -367,7 +367,7 @@ const TerminalModal = () => {
         lookupLines: [...(lookup?.lines ?? [])],
       };
       setIsBusy(true);
-      simulation.startSimulation(animationPath, flowModel, animationLinks, outcome);
+      simulation.startSimulation(animationPath, flowModel, animationLinks, outcome, icmpFrom ?? null);
     } else if (result.outcome) {
       // A question that stops where it starts: nothing travels, the device says so at once
       useSimulationStore.getState().leaveAnswer(result.outcome);

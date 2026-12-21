@@ -13,6 +13,7 @@ import { subinterfaceProblems } from '@/utils/interfaceProblems';
 import { impactOf } from '@/utils/impactMemo';
 import type { SimulationOutcome } from '@/store/simulationStore';
 import { flowOutcome, traceOutcome } from '@/utils/answerOutcome';
+import { flowAnimation } from '@/utils/errorTrip';
 import { isNameTaken } from '@/utils/newDevice';
 import {
   addressConflicts,
@@ -162,6 +163,12 @@ export interface LiveTrace {
    * one it stops on, says so with its lamp once the packet has got there
    */
   outcome?: SimulationOutcome | null;
+  /**
+   * A flow that failed with an ICMP error: the index of `animationPath` the
+   * error starts from (the router that sends it back); from there on the
+   * packet has the look of a failure. Absent or null without an error.
+   */
+  icmpFrom?: number | null;
 }
 
 export interface ExecutionResult {
@@ -391,6 +398,8 @@ function afterLookup(found: NameLookup | undefined, rest: Printed, flowModel: Fl
       animationPath: [...found.path, ...live.animationPath.slice(1)],
       animationLinks: [...found.links, ...(live.animationLinks ?? [])],
       lookup: { hops: found.path.length - 1, lines: after },
+      // (the error's place moves along with the stretches of the lookup in front)
+      icmpFrom: live.icmpFrom == null ? live.icmpFrom : live.icmpFrom + found.path.length - 1,
     },
   };
 }
@@ -516,17 +525,19 @@ function diagnose(kind: 'ping' | 'trace', ends: Ends, flowModel: FlowModelType, 
     }
     for (const note of flow.notes) finalLines.push(muted(`  note: ${note}`));
 
-    // (the error a router sent back is not animated here yet: see icmpAnimation)
-    if (flow.animationPath.length >= 2) {
+    // (a ping that fails with an ICMP error goes on with the error's way back to the sender)
+    const animation = flowAnimation(flow);
+    if (animation.path.length >= 2) {
       return {
         lines,
         liveTrace: {
-          animationPath: flow.animationPath,
-          animationLinks: flow.animationLinks,
+          animationPath: animation.path,
+          animationLinks: animation.links,
           flowModel: 'ping',
           hopLines: [],
           finalLines,
           outcome: flowOutcome(flow, 'ping'),
+          icmpFrom: animation.icmpFrom,
         },
       };
     }
@@ -741,16 +752,19 @@ function exchange(model: 'web' | 'email' | 'download', ends: Ends): Printed {
   }
   for (const note of flow.notes) finalLines.push(muted(`  note: ${note}`));
 
-  if (flow.animationPath.length >= 2) {
+  // (a flow that fails with an ICMP error goes on with the error's way back to the sender)
+  const animation = flowAnimation(flow);
+  if (animation.path.length >= 2) {
     return {
       lines,
       liveTrace: {
-        animationPath: flow.animationPath,
-        animationLinks: flow.animationLinks,
+        animationPath: animation.path,
+        animationLinks: animation.links,
         flowModel: model,
         hopLines: [],
         finalLines,
         outcome: flowOutcome(flow, model),
+        icmpFrom: animation.icmpFrom,
       },
     };
   }
