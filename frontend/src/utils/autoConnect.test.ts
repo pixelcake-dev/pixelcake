@@ -212,6 +212,37 @@ describe('an end device', () => {
   });
 });
 
+describe('a router with sub-interfaces', () => {
+  it('is cabled to its first free port, and the sub-interfaces make no difference', () => {
+    const stick = () => {
+      const r = router('R-1', 0, 0, ['10.0.0.1', '']);
+      r.ports = r.ports!.map((one) =>
+        one.id === 1
+          ? { ...one, subinterfaces: [{ vlan: 10, ip: '192.168.10.1', subnet: '255.255.255.0' }, { vlan: 20 }, { vlan: 30 }] }
+          : one
+      );
+      return r;
+    };
+    const drawn = [sw('SW-1', '10.0.0.2', 0, 200), pc('PC-1', '10.0.0.11', 0, 400)];
+    const cable = [wire('c1', 'SW-1', 'PC-1')];
+    const plain = connectLooseDevices([router('R-1', 0, 0, ['10.0.0.1', '']), ...drawn], cable, 1);
+    const result = connectLooseDevices([stick(), ...drawn], cable, 1);
+    expect(made(result)).toEqual(made(plain));
+    expect(result.connections.map((one) => [one.sourcePort, one.sourceNic])).toEqual(
+      plain.connections.map((one) => [one.sourcePort, one.sourceNic])
+    );
+    expect(result.connections[0].sourcePort).toBe(1);
+  });
+
+  it('its sub-interface addresses are not the network of the router', () => {
+    // the router sits on 10.0.0.0/24; the network a sub-interface serves is not where SW-1 belongs
+    const r = router('R-1', 0, 0, ['10.0.0.1']);
+    r.ports = [{ ...r.ports![0], subinterfaces: [{ vlan: 10, ip: '192.168.10.1', subnet: '255.255.255.0' }] }];
+    const result = connectLooseDevices([r, sw('SW-1', '192.168.10.2', 0, 200)], [], 1);
+    expect(made(result)).toEqual([]);
+  });
+});
+
 describe('a switch with no uplink', () => {
   it('goes to the nearest router of its network, known by the devices cabled to it first', () => {
     const devices = [
