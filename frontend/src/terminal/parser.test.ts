@@ -80,13 +80,13 @@ describe('parse — trace and aliases', () => {
     });
   });
 
-  it('maps traceroute to trace', () => {
-    expect(parse('traceroute Web-01')).toEqual({ kind: 'trace', target: 'Web-01' });
+  it('traceroute is a command of its own', () => {
+    expect(parse('traceroute Web-01')).toEqual({ kind: 'traceroute', target: 'Web-01' });
   });
 
-  it('maps tracert to trace', () => {
+  it('tracert is the same command as traceroute', () => {
     expect(parse('tracert Web-01 from PC 2')).toEqual({
-      kind: 'trace',
+      kind: 'traceroute',
       target: 'Web-01',
       from: 'PC 2',
     });

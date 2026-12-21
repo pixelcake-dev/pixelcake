@@ -384,6 +384,49 @@ describe('TerminalModal', () => {
     expect(screen.getByLabelText('Riga di comando del terminale')).toBeInTheDocument();
   });
 
+  it('prints each line at the stretch of the path the command names (a traceroute), several at once if need be', () => {
+    const input = openTerminal();
+    executeCommandMock.mockImplementationOnce((_rawInput, context) => ({
+      lines: [{ text: 'Traceroute to C...', tone: 'muted' }],
+      context,
+      liveTrace: {
+        animationPath: ['dev-0', 'dev-1', 'dev-2', 'dev-3'],
+        flowModel: 'ping',
+        hopLines: [
+          { text: ' 1  R-1', tone: 'normal' },
+          { text: ' 2  * * *', tone: 'muted' },
+          { text: '    no answer from here on', tone: 'muted' },
+        ],
+        hopAt: [1, 3, 3],
+        finalLines: [{ text: 'Traceroute stopped.', tone: 'error' }],
+      },
+    }));
+
+    typeCommand(input, 'traceroute c from a');
+    expect(screen.queryByText(/R-1/)).not.toBeInTheDocument();
+
+    act(() => {
+      useSimulationStore.getState().setCurrentHop(1);
+    });
+    expect(screen.getByText(/R-1/)).toBeInTheDocument();
+    act(() => {
+      useSimulationStore.getState().setCurrentHop(2);
+    });
+    expect(screen.queryByText(/\* \* \*/)).not.toBeInTheDocument();
+
+    act(() => {
+      useSimulationStore.getState().setCurrentHop(3);
+    });
+    expect(screen.getByText(/\* \* \*/)).toBeInTheDocument();
+    expect(screen.getByText('no answer from here on')).toBeInTheDocument();
+    expect(screen.queryByText('Traceroute stopped.')).not.toBeInTheDocument();
+
+    act(() => {
+      useSimulationStore.getState().stopSimulation();
+    });
+    expect(screen.getByText('Traceroute stopped.')).toBeInTheDocument();
+  });
+
   it('prints what a name lookup found when the packet is back from it, then the hops of the flow', () => {
     const input = openTerminal();
     executeCommandMock.mockImplementationOnce((_rawInput, context) => ({

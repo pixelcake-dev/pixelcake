@@ -9,6 +9,7 @@
 import { useNetworkStore } from '@/store/networkStore';
 import { usePresentationStore } from '@/store/presentationStore';
 import { dictionaryOf } from '@/i18n';
+import { subinterfaceProblems } from '@/utils/interfaceProblems';
 import { impactOf } from '@/utils/impactMemo';
 import type { SimulationOutcome } from '@/store/simulationStore';
 import { flowOutcome, traceOutcome } from '@/utils/answerOutcome';
@@ -78,6 +79,11 @@ import {
   stormReason,
   hasFailures,
   isDeviceDown,
+  traceroute,
+  TRACEROUTE_MAX_HOPS,
+  senderView,
+  subInterfaceAt,
+  isInternetLike,
 } from '@/engine';
 import type {
   LinkDelay,
@@ -91,6 +97,11 @@ import type {
   CableEnd,
   SpanningTree,
   StpPort,
+  DeviceInterface,
+  IcmpKind,
+  SenderView,
+  SubInterfaceView,
+  TracerouteResult,
 } from '@/engine';
 import { isValidIP } from '@/utils/ipHelpers';
 import { BRIDGE_PRIORITY_DEFAULT, BRIDGE_PRIORITY_MAX, BRIDGE_PRIORITY_STEP } from '@/utils/bridgePriority';
@@ -110,6 +121,7 @@ import type {
   PortForward,
   ServiceName,
   StaticRoute,
+  SubInterface,
 } from '@/types';
 
 export interface TerminalContext {
@@ -130,6 +142,13 @@ export interface LiveTrace {
   flowModel: FlowModelType;
   /** Aligned with animationPath indices (may be empty, e.g. for ping) */
   hopLines: TerminalLine[];
+  /**
+   * When `hopLines` is not one line for each stretch of the path (a
+   * traceroute prints a line when the probe reaches a router, and some of
+   * them take two): the index of `animationPath` each line is printed at,
+   * the same number of them as of lines, never going down
+   */
+  hopAt?: number[];
   finalLines: TerminalLine[];
   /**
    * A name was looked up first: the first `hops` stretches of `animationPath`
@@ -446,6 +465,29 @@ function runDiagnostic(
   return afterLookup(ends.found, diagnose(kind, ends, flowModel, service), flowModel);
 }
 
+/** What a ping program says for each ICMP error that comes back */
+const ICMP_SAYS: Record<IcmpKind, string> = {
+  'net-unreachable': 'Destination net unreachable.',
+  'host-unreachable': 'Destination host unreachable.',
+  'time-exceeded': 'TTL expired in transit.',
+};
+
+/**
+ * What the sender of a failed ping sees, in the words of a ping program: the
+ * error a router sent back, or that nothing came back. Nothing for a ping
+ * that never left its own network.
+ */
+function senderLines(view: SenderView): TerminalLine[] {
+  switch (view.kind) {
+    case 'icmp':
+      return [err(`Reply from ${view.address}: ${ICMP_SAYS[view.icmp]}`)];
+    case 'timeout':
+      return [err('Request timed out.')];
+    default:
+      return [];
+  }
+}
+
 /** `ping` and `trace` between two ends that were found */
 function diagnose(kind: 'ping' | 'trace', ends: Ends, flowModel: FlowModelType, service?: ServiceName): Printed {
   const { topo, source, destination, targetIp } = ends;
@@ -467,11 +509,14 @@ function diagnose(kind: 'ping' | 'trace', ends: Ends, flowModel: FlowModelType, 
       const time = formatMs(roundTripMs(request.trace, reply.trace, topo));
       finalLines.push(ok(`Reply from ${aimedIp}: hops=${request.trace.hops.length} time=${time}ms`));
     } else {
+      // What the computer that pinged sees, as a ping program says it
+      finalLines.push(...senderLines(senderView(flow, topo)));
       finalLines.push(err(`Ping failed (${flow.verdict}): ${flow.failureReason ?? 'unknown reason'}`));
       finalLines.push(...droppedAt(flow));
     }
     for (const note of flow.notes) finalLines.push(muted(`  note: ${note}`));
 
+    // (the error a router sent back is not animated here yet: see icmpAnimation)
     if (flow.animationPath.length >= 2) {
       return {
         lines,
@@ -527,6 +572,127 @@ function diagnose(kind: 'ping' | 'trace', ends: Ends, flowModel: FlowModelType, 
     };
   }
   return { lines: [...lines, ...hopLines, ...finalLines], outcome: traceOutcome(result) };
+}
+
+/** `traceroute <target> [from <device>]` */
+function runTraceroute(target: string, from: string | undefined, context: TerminalContext): Printed {
+  const ends = resolveEnds('traceroute', target, from, context);
+  if ('errorLines' in ends) return afterLookup(ends.found, { lines: ends.errorLines }, 'ping');
+  return afterLookup(ends.found, route(ends), 'ping');
+}
+
+/** The lines of one hop of a traceroute */
+function tracerouteHopLines(
+  hop: TracerouteResult['hops'][number],
+  labelOf: (id: string | undefined) => string,
+  last: boolean,
+  result: TracerouteResult
+): TerminalLine[] {
+  const number = ` ${String(hop.ttl).padStart(2)}  `;
+  switch (hop.kind) {
+    case 'router': {
+      const mark = hop.mark ? ` ${hop.mark}` : '';
+      const text = `${number}${labelOf(hop.deviceId)} (${hop.address ?? '?'})  ${formatMs(hop.ms ?? 0)} ms${mark}`;
+      return [hop.mark ? err(text) : line(text)];
+    }
+    case 'destination':
+      return [ok(`${number}${labelOf(hop.deviceId)} (${hop.address ?? '?'})  ${formatMs(hop.ms ?? 0)} ms`)];
+    case 'internet':
+      return [muted(`${number}${labelOf(hop.deviceId)}  (routers of the providers, not drawn)`)];
+    case 'silent': {
+      const lines = [muted(`${number}* * *`)];
+      // The probe was dropped here and nobody said so: the end of the list
+      if (last && result.verdict !== 'success') {
+        lines.push(
+          muted(`    no answer from here on: ${result.stopReason ?? 'the probe was dropped'}`),
+          muted(`    (a real traceroute keeps printing * * * up to hop ${TRACEROUTE_MAX_HOPS})`)
+        );
+      }
+      return lines;
+    }
+  }
+}
+
+/** A traceroute between two ends that were found */
+function route(ends: Ends): Printed {
+  const { topo, source, destination, targetIp } = ends;
+  const result = traceroute(topo, source.id, destination.id, { targetIp });
+  const shownIp = (result.targetIp ?? targetIp ?? primaryAddress(destination)) || 'no ip';
+  const lines = [
+    muted(`Traceroute to ${destination.label} (${shownIp}) from ${source.label}, ${TRACEROUTE_MAX_HOPS} hops max:`),
+  ];
+
+  // Where the probe is when each hop answers: the stretch of its way
+  const path = result.animationPath;
+  const byId = new Map(topo.devices.map((d) => [d.id, d]));
+  const labelOf = (id: string | undefined) => (id ? (byId.get(id)?.label ?? id) : '?');
+  const at: number[] = [];
+  const names: Array<string | undefined> = [];
+  let next = 0;
+  for (const hop of result.hops) {
+    let index = -1;
+    if (hop.kind === 'router' && hop.deviceId) index = path.indexOf(hop.deviceId, next);
+    else if (hop.kind === 'destination') index = path.length - 1;
+    else if (hop.kind === 'internet') {
+      index = path.findIndex((id, i) => {
+        const device = byId.get(id);
+        return i >= next && i > 0 && device !== undefined && isInternetLike(device);
+      });
+    }
+    if (index >= 0) next = index + 1;
+    at.push(index);
+    names.push(hop.kind === 'internet' && index >= 0 ? path[index] : hop.deviceId);
+  }
+  // A hop whose place is not known is printed with the next one that has one, the last with the end
+  for (let i = at.length - 1; i >= 0; i--) {
+    if (at[i] < 0) at[i] = i + 1 < at.length ? at[i + 1] : path.length - 1;
+  }
+
+  const hopLines: TerminalLine[] = [];
+  const hopAt: number[] = [];
+  result.hops.forEach((hop, i) => {
+    const printed = tracerouteHopLines(
+      { ...hop, deviceId: hop.deviceId ?? names[i] },
+      labelOf,
+      i === result.hops.length - 1,
+      result
+    );
+    for (const text of printed) {
+      hopLines.push(text);
+      hopAt.push(Math.max(at[i], hopAt[hopAt.length - 1] ?? 0));
+    }
+  });
+
+  const finalLines: TerminalLine[] = result.notes.map((note) => muted(`  note: ${note}`));
+  if (result.verdict === 'success') {
+    finalLines.push(ok('Traceroute complete: destination reached.'));
+  } else {
+    if (result.loop) finalLines.push(muted('  the packet goes round a loop: the same routers answer again and again'));
+    const reason = result.stopReason ?? 'unknown reason';
+    finalLines.push(
+      result.verdict === 'error' || result.verdict === 'unreachable'
+        ? err(`Traceroute failed (${result.verdict}): ${reason}`)
+        : err(`Traceroute stopped: ${reason}`)
+    );
+  }
+
+  const outcome: SimulationOutcome | null =
+    result.verdict === 'success' ? { arrives: true, deviceId: destination.id } : null;
+  if (path.length >= 2) {
+    return {
+      lines,
+      liveTrace: {
+        animationPath: path,
+        animationLinks: result.animationLinks,
+        flowModel: 'ping',
+        hopLines,
+        hopAt,
+        finalLines,
+        outcome,
+      },
+    };
+  }
+  return { lines: [...lines, ...hopLines, ...finalLines], outcome };
 }
 
 const FLOW_WORDS: Record<'web' | 'email' | 'download', { verb: string; doing: string; done: string; name: string }> = {
@@ -654,9 +820,11 @@ function showVlans(topo: Topology): TerminalLine[] {
         if (mode.kind === 'access') {
           access.set(mode.vlan, [...(access.get(mode.vlan) ?? []), p.id]);
         } else if (mode.vlans.length === 0) {
-          footnotes.push(`${d.label} port ${p.id} is a trunk for every VLAN`);
+          const native = mode.native === 1 ? '' : `, native VLAN ${mode.native}`;
+          footnotes.push(`${d.label} port ${p.id} is a trunk for every VLAN${native}`);
         } else {
           for (const vlan of mode.vlans) trunks.set(vlan, [...(trunks.get(vlan) ?? []), p.id]);
+          if (mode.native !== 1) footnotes.push(`${d.label} port ${p.id} is a trunk with native VLAN ${mode.native}`);
         }
       }
       for (const vlan of new Set([...access.keys(), ...trunks.keys()])) {
@@ -668,6 +836,12 @@ function showVlans(topo: Topology): TerminalLine[] {
         add(vlan, `${d.label} (${parts.join('; ')})`);
       }
     }
+    // a router on a stick: the VLANs of its sub-interfaces
+    const subs = new Map<number, string[]>();
+    for (const iface of listInterfaces(d)) {
+      if (iface.kind === 'sub') subs.set(iface.vlan, [...(subs.get(iface.vlan) ?? []), `${iface.port.id}.${iface.vlan}`]);
+    }
+    for (const [vlan, names] of subs) add(vlan, `${d.label} (port${names.length > 1 ? 's' : ''} ${names.join(',')})`);
     for (const vlan of d.vlan ?? []) {
       if (!(membership.get(vlan) ?? []).some((where) => where.startsWith(`${d.label} (`))) {
         add(vlan, d.label);
@@ -750,6 +924,16 @@ function cardAddress(dhcp: DhcpResolution, d: NetworkDevice, nic: NetworkInterfa
   return `${lease.ip} / ${lease.mask} gw ${lease.gateway || '-'}${dnsSuffix(lease.dns)} (dhcp${from})`;
 }
 
+/** The ports and sub-interfaces of a device that do NAT, by the name they are typed with (`1`, `1.10`) */
+function natInterfaces(d: NetworkDevice): Array<{ name: string; ip: string }> {
+  const found: Array<{ name: string; ip: string }> = [];
+  for (const iface of listInterfaces(d)) {
+    if (iface.kind === 'port' && iface.port.nat) found.push({ name: String(iface.port.id), ip: iface.ip });
+    if (iface.kind === 'sub' && iface.sub.nat) found.push({ name: `${iface.port.id}.${iface.vlan}`, ip: iface.ip });
+  }
+  return found;
+}
+
 function showConfig(topo: Topology, d: NetworkDevice): TerminalLine[] {
   const dhcp = resolveDhcp(topo);
   const lines = [heading(`${d.label} — ${d.type}${d.vendor ? ` (${d.vendor})` : ''}`)];
@@ -779,10 +963,10 @@ function showConfig(topo: Topology, d: NetworkDevice): TerminalLine[] {
   if (d.firewallRules && d.firewallRules.length > 0) {
     lines.push(line(`  rules:    ${d.firewallRules.length} — "show rules ${d.label}" for detail`));
   }
-  const natPorts = (d.ports ?? []).filter((p) => p.nat);
+  const natPorts = natInterfaces(d);
   const forwards = d.portForwards ?? [];
   if (natPorts.length > 0 || forwards.length > 0) {
-    const where = natPorts.length > 0 ? `on interface ${natPorts.map((p) => p.id).join(', ')}` : 'off';
+    const where = natPorts.length > 0 ? `on interface ${natPorts.map((entry) => entry.name).join(', ')}` : 'off';
     const published = `${forwards.length} forward${forwards.length === 1 ? '' : 's'}`;
     lines.push(line(`  nat:      ${where}, ${published} — "show nat ${d.label}" for detail`));
   }
@@ -811,17 +995,30 @@ function portVlanText(d: NetworkDevice, p: Port): string {
 function showPorts(topo: Topology, d: NetworkDevice): TerminalLine[] {
   if (!d.ports || d.ports.length === 0) return [muted(`${d.label} has no configurable ports`)];
   const links = interfaceLinks(d, topo.devices, topo.connections);
+  // (the column is as wide as it always was until a sub-interface does not fit)
+  const subNames = listInterfaces(d).flatMap((iface) => (iface.kind === 'sub' ? [`  ${iface.port.id}.${iface.vlan}`] : []));
+  const width = Math.max(6, ...subNames.map((name) => name.length));
   const lines = [
     heading(
-      `${'PORT'.padEnd(6)} ${'STATE'.padEnd(10)} ${'MODE'.padEnd(8)} ${'VLAN'.padEnd(10)} ${'ZONE'.padEnd(8)} ${'IP'.padEnd(16)} LINK`
+      `${'PORT'.padEnd(width)} ${'STATE'.padEnd(10)} ${'MODE'.padEnd(8)} ${'VLAN'.padEnd(10)} ${'ZONE'.padEnd(8)} ${'IP'.padEnd(16)} LINK`
     ),
   ];
   for (const iface of listInterfaces(d)) {
+    if (iface.kind === 'sub') {
+      // a sub-interface, indented under its port: one VLAN of it, tagged, on the cable of the port
+      lines.push(
+        line(
+          `${`  ${iface.port.id}.${iface.vlan}`.padEnd(width)} ${(iface.enabled ? 'up' : 'down').padEnd(10)} ${'sub'.padEnd(8)} ${String(iface.vlan).padEnd(10)} ${(iface.sub.securityZone ?? '-').padEnd(8)} ${(iface.ip || '-').padEnd(16)} via port ${iface.port.id}`,
+          iface.enabled ? 'normal' : 'muted'
+        )
+      );
+      continue;
+    }
     if (iface.kind !== 'port') continue;
     const p = iface.port;
     lines.push(
       line(
-        `${String(p.id).padEnd(6)} ${(p.enabled ? 'up' : 'down').padEnd(10)} ${(p.portType ?? '-').padEnd(8)} ${portVlanText(d, p).padEnd(10)} ${(p.securityZone ?? '-').padEnd(8)} ${(iface.ip || '-').padEnd(16)} ${linkText(links.get(iface.key))}`,
+        `${String(p.id).padEnd(width)} ${(p.enabled ? 'up' : 'down').padEnd(10)} ${(p.portType ?? '-').padEnd(8)} ${portVlanText(d, p).padEnd(10)} ${(p.securityZone ?? '-').padEnd(8)} ${(iface.ip || '-').padEnd(16)} ${linkText(links.get(iface.key))}`,
         p.enabled ? 'normal' : 'muted'
       )
     );
@@ -858,6 +1055,14 @@ function showInterfaces(topo: Topology, d: NetworkDevice): TerminalLine[] {
           iface.enabled ? 'normal' : 'muted'
         )
       );
+    } else if (iface.kind === 'sub') {
+      // a sub-interface: one VLAN of its port, on the cable of the port
+      lines.push(
+        line(
+          `${`${iface.port.id}.${iface.vlan}`.padEnd(10)} ${'sub'.padEnd(6)} ${state} ${ip} ${String(iface.vlan).padEnd(10)} ${(iface.sub.securityZone ?? '-').padEnd(10)} via port ${iface.port.id}`,
+          iface.enabled ? 'normal' : 'muted'
+        )
+      );
     } else if (iface.kind === 'nic') {
       // (a card whose address comes from a DHCP server says so where a port says its zone)
       const mode = iface.nic.dhcp ? 'dhcp' : '-';
@@ -891,14 +1096,25 @@ function showIp(topo: Topology, d: NetworkDevice): TerminalLine[] {
   lines.push(line(`  subnet:   ${d.subnet || '-'}`));
   lines.push(line(`  gateway:  ${d.gateway || '-'}`));
   // Addressed ports (router/firewall interfaces): the gateways of their networks
-  for (const port of d.ports ?? []) {
-    if (!port.ip) continue;
-    lines.push(
-      line(
-        `  port ${port.id}: ${port.ip} / ${port.subnet || '-'}${port.enabled ? '' : ' (disabled)'}`,
-        port.enabled ? 'normal' : 'muted'
-      )
-    );
+  for (const iface of listInterfaces(d)) {
+    if (iface.kind === 'port' && iface.port.ip) {
+      const port = iface.port;
+      lines.push(
+        line(
+          `  port ${port.id}: ${port.ip} / ${port.subnet || '-'}${port.enabled ? '' : ' (disabled)'}`,
+          port.enabled ? 'normal' : 'muted'
+        )
+      );
+    }
+    // (a sub-interface is down when its port is: it says so as a port does)
+    if (iface.kind === 'sub' && iface.sub.ip) {
+      lines.push(
+        line(
+          `  ${iface.label}: ${iface.sub.ip} / ${iface.sub.subnet || '-'}${iface.enabled ? '' : ' (disabled)'}`,
+          iface.enabled ? 'normal' : 'muted'
+        )
+      );
+    }
   }
   for (const nic of d.nics ?? []) {
     lines.push(
@@ -938,17 +1154,19 @@ function showRoutes(topo: Topology, d: NetworkDevice): TerminalLine[] {
 
   const table = routingTable(d);
   const dead = deadInterfaces(d, topo);
+  const outWidth = Math.max(8, ...table.map((entry) => (entry.out?.iface?.label ?? '-').length));
   if (table.length === 0) {
     lines.push(muted('  no routes: the device has no address'));
   } else {
-    lines.push(heading(`${'DESTINATION'.padEnd(20)} ${'VIA'.padEnd(16)} ${'OUT'.padEnd(8)} KIND`));
+    // (the column is as wide as it always was until `port 1.10` does not fit)
+    lines.push(heading(`${'DESTINATION'.padEnd(20)} ${'VIA'.padEnd(16)} ${'OUT'.padEnd(outWidth)} KIND`));
   }
   table.forEach((entry, index) => {
     const out = entry.out ? (entry.out.iface?.label ?? '-') : '?';
     const base = entry.kind === 'default' && !entry.route ? 'default (gateway)' : entry.kind;
     // A second route to the same network waits for the line of the first to go down
     const kind = isBackupRoute(table, index) ? `${base}, backup` : base;
-    const row = `${formatNetwork(entry.network).padEnd(20)} ${(entry.nextHop ?? '-').padEnd(16)} ${out.padEnd(8)} ${kind}`;
+    const row = `${formatNetwork(entry.network).padEnd(20)} ${(entry.nextHop ?? '-').padEnd(16)} ${out.padEnd(outWidth)} ${kind}`;
     if (!entry.out) {
       lines.push(err(`${row}  ✗ next hop on none of its networks`));
     } else if (!entry.out.enabled) {
@@ -1050,13 +1268,13 @@ function showNat(d: NetworkDevice): TerminalLine[] {
     return [muted(`${d.label} is a ${d.type}: it translates no addresses`)];
   }
   const lines = [heading(`NAT of ${d.label}`)];
-  const natPorts = (d.ports ?? []).filter((p) => p.nat);
+  const natPorts = natInterfaces(d);
   if (natPorts.length === 0) lines.push(muted('  no interface does NAT: what leaves keeps its own address'));
-  for (const p of natPorts) {
+  for (const entry of natPorts) {
     lines.push(
-      p.ip && isValidIP(p.ip)
-        ? line(`  interface ${String(p.id).padEnd(3)} what leaves by it takes the address ${p.ip}`)
-        : muted(`  interface ${String(p.id).padEnd(3)} has no address: it translates nothing`)
+      entry.ip && isValidIP(entry.ip)
+        ? line(`  interface ${entry.name.padEnd(3)} what leaves by it takes the address ${entry.ip}`)
+        : muted(`  interface ${entry.name.padEnd(3)} has no address: it translates nothing`)
     );
   }
   lines.push(heading('FORWARDS (the first that matches is taken)'));
@@ -1065,7 +1283,8 @@ function showNat(d: NetworkDevice): TerminalLine[] {
     const address = forwardAddress(d, forward);
     const row =
       `  ${String(index + 1).padStart(2)}  ${forward.service.padEnd(6)} ` +
-      `from interface ${String(forward.port).padEnd(3)} (${address ?? 'no address'}) to ${forward.to}`;
+      `from interface ${(forward.vlan !== undefined ? `${forward.port}.${forward.vlan}` : String(forward.port)).padEnd(3)} ` +
+      `(${address ?? 'no address'}) to ${forward.to}`;
     lines.push(forward.enabled === false ? muted(`${row}  (disabled)`) : line(row));
   });
   return lines;
@@ -1579,6 +1798,251 @@ function saveNic(device: NetworkDevice, nic: NetworkInterfaceCard): void {
   useNetworkStore.getState().updateDevice(device.id, { nics });
 }
 
+/** Change one sub-interface of the device (its port saves it with the rest) */
+function saveSub(device: NetworkDevice, iface: SubInterfaceView, change: (sub: SubInterface) => SubInterface): void {
+  const ports = (device.ports ?? []).map((p) =>
+    p.id === iface.port.id
+      ? { ...p, subinterfaces: (p.subinterfaces ?? []).map((s) => (s.vlan === iface.vlan ? change(s) : s)) }
+      : p
+  );
+  useNetworkStore.getState().updateDevice(device.id, { ports });
+}
+
+/** Keep the pool of an interface, whatever it is: a port, a sub-interface, a card; none takes it away */
+function savePool(device: NetworkDevice, iface: DeviceInterface, pool: DhcpPool | undefined): void {
+  if (iface.kind === 'port') savePort(device, pool ? { ...iface.port, dhcpServer: pool } : without(iface.port, 'dhcpServer'));
+  else if (iface.kind === 'sub') {
+    saveSub(device, iface, (sub) => (pool ? { ...sub, dhcpServer: pool } : without(sub, 'dhcpServer')));
+  } else saveNic(device, pool ? { ...iface.nic, dhcpServer: pool } : without(iface.nic, 'dhcpServer'));
+}
+
+/** The port and the VLAN of an interface written `1.10`; undefined for anything else */
+function subInterfaceId(text: string): { portId: number; vlan: number } | undefined {
+  const match = /^(\d+)\.(\d+)$/.exec(text.trim());
+  return match ? { portId: Number(match[1]), vlan: Number(match[2]) } : undefined;
+}
+
+/**
+ * Why sub-interfaces cannot be made on this device, or the port they would be
+ * on, as lines; undefined when they can
+ */
+function subinterfaceRefusal(device: NetworkDevice, id: { portId: number; vlan: number }): TerminalLine[] | undefined {
+  if (!isL3Capable(device)) {
+    return [
+      err(`${device.label} is a ${device.type}: sub-interfaces belong to the ports of a router or a firewall`),
+      ...(isSwitchLike(device)
+        ? [muted(`  a switch carries VLANs on a trunk: interface <n> trunk <vlans> on ${device.label}`)]
+        : []),
+    ];
+  }
+  if (!device.ports?.some((p) => p.id === id.portId)) {
+    return [err(`${device.label} has no port ${id.portId} (it has: ${interfaceNames(device)}): a sub-interface is a VLAN on a port`)];
+  }
+  if (id.vlan < 1 || id.vlan > 4094) return [err(`VLAN id must be a number from 1 to 4094, got "${id.vlan}"`)];
+  return undefined;
+}
+
+/** The device with an empty sub-interface added on its port, as it will be once a setting makes it */
+function withSubinterface(device: NetworkDevice, id: { portId: number; vlan: number }): NetworkDevice {
+  const ports = (device.ports ?? []).map((p) =>
+    p.id === id.portId ? { ...p, subinterfaces: [...(p.subinterfaces ?? []), { vlan: id.vlan }] } : p
+  );
+  return { ...device, ports };
+}
+
+/** `add interface <port>.<vlan> on <router>`: make a sub-interface, with no address yet */
+function runSubinterfaceAdd(ifaceId: string, deviceQuery: string | undefined, context: TerminalContext): TerminalLine[] {
+  const found = targetDevice(deviceQuery, context, `add interface ${ifaceId} on <router>`);
+  if ('errorLines' in found) return found.errorLines;
+  const { device } = found;
+  const id = subInterfaceId(ifaceId);
+  if (!id) return [err(`a sub-interface is written <port>.<vlan>, as 1.10`)];
+  const refused = subinterfaceRefusal(device, id);
+  if (refused) return refused;
+  const name = `port ${id.portId}.${id.vlan} on ${device.label}`;
+  if (subInterfaceAt(device, id.portId, id.vlan)) return [muted(`${name} exists already`)];
+  const draft = withSubinterface(device, id);
+  useNetworkStore.getState().updateDevice(device.id, { ports: draft.ports });
+  return [
+    ok(`${name} created: VLAN ${id.vlan} on port ${id.portId}`),
+    muted(`  it has no address yet: interface ${ifaceId} ip <address>/<prefix> on ${device.label}`),
+  ];
+}
+
+/** `remove interface <port>.<vlan> from <router>` */
+function runSubinterfaceRemove(ifaceId: string, deviceQuery: string | undefined, context: TerminalContext): TerminalLine[] {
+  const found = targetDevice(deviceQuery, context, `remove interface ${ifaceId} from <router>`);
+  if ('errorLines' in found) return found.errorLines;
+  const { device } = found;
+  const id = subInterfaceId(ifaceId);
+  if (!id) return [err(`a sub-interface is written <port>.<vlan>, as 1.10`)];
+  const refused = subinterfaceRefusal(device, id);
+  if (refused) return refused;
+  const name = `port ${id.portId}.${id.vlan} on ${device.label}`;
+  const port = device.ports?.find((p) => p.id === id.portId);
+  const remaining = (port?.subinterfaces ?? []).filter((sub) => sub.vlan !== id.vlan);
+  if (remaining.length === (port?.subinterfaces ?? []).length) {
+    return [muted(`${device.label} has no interface ${id.portId}.${id.vlan}`)];
+  }
+  const ports = (device.ports ?? []).map((p) =>
+    p.id === id.portId ? { ...without(p, 'subinterfaces'), ...(remaining.length > 0 ? { subinterfaces: remaining } : {}) } : p
+  );
+  useNetworkStore.getState().updateDevice(device.id, { ports });
+  const lines = [ok(`${name} removed`)];
+  // A forward that publishes its address has nothing to publish now
+  (device.portForwards ?? []).forEach((forward, index) => {
+    if (forward.port === id.portId && forward.vlan === id.vlan) {
+      lines.push(muted(`  warning: forward ${index + 1} publishes it: remove forward ${index + 1} from ${device.label}`));
+    }
+  });
+  return lines;
+}
+
+/**
+ * `interface <port>.<vlan> <setting> on <router>`: a sub-interface. The first
+ * setting makes it, when its port is there; the settings that take something
+ * away do not. It has what a port of a router has: a state, an address, a
+ * zone, NAT and a DHCP pool.
+ */
+function runSubinterface(
+  device: NetworkDevice,
+  topo: Topology,
+  id: { portId: number; vlan: number },
+  ifaceId: string,
+  setting: InterfaceSetting
+): TerminalLine[] {
+  const refused = subinterfaceRefusal(device, id);
+  if (refused) return refused;
+  const name = `port ${id.portId}.${id.vlan} on ${device.label}`;
+  const port = device.ports?.find((p) => p.id === id.portId) as Port;
+
+  // What it is not: refused without making it
+  switch (setting.what) {
+    case 'gateway':
+      return [
+        err(`${name} is a sub-interface: it has no gateway of its own`),
+        muted(`  the default route of ${device.label} is: set gateway of ${device.label} to <address>`),
+      ];
+    case 'dns':
+      return [err(`${name} is a sub-interface: a DNS server is named on a network card`)];
+    case 'dhcp':
+      return [
+        err(`DHCP gives an address to the network cards of end devices: ${name} gets its own by hand`),
+        muted(`  to hand out addresses from it: interface ${ifaceId} pool <first> to <last> on ${device.label}`),
+      ];
+    case 'access':
+    case 'trunk':
+    case 'no-vlan':
+      return [err(`${name} is one VLAN of its port: VLANs are set on the ports of a switch`)];
+    case 'native':
+      return [err(`a native VLAN is set on a trunk port of a switch: ${device.label} is a ${device.type}`)];
+    default:
+      break;
+  }
+
+  // What is not there to take something away from
+  const existing = subInterfaceAt(device, id.portId, id.vlan);
+  const takesAway =
+    (setting.what === 'ip' && setting.address === null) ||
+    (setting.what === 'zone' && setting.zone === null) ||
+    (setting.what === 'nat' && !setting.on) ||
+    (setting.what === 'pool' && setting.pool === null);
+  if (!existing && takesAway) {
+    return [
+      err(`${device.label} has no interface ${id.portId}.${id.vlan}`),
+      muted(`  make it first: interface ${ifaceId} ip <address>/<prefix> on ${device.label}`),
+    ];
+  }
+
+  // The device as it will be once the sub-interface is made: nothing is written until the setting is fine
+  const draft = existing ? device : withSubinterface(device, id);
+  const iface = subInterfaceAt(draft, id.portId, id.vlan);
+  if (!iface) return [err(`${device.label} has no interface ${id.portId}.${id.vlan}`)];
+  const made = existing
+    ? []
+    : [muted(`  ${name} is new: VLAN ${id.vlan} on port ${id.portId}, its frames leave the port tagged`)];
+
+  switch (setting.what) {
+    case 'state': {
+      const was = iface.sub.enabled !== false;
+      if (existing && was === setting.up) {
+        return [
+          muted(`${name} is already ${setting.up ? 'up' : 'down'}${setting.up && !port.enabled ? `, but port ${port.id} is down` : ''}`),
+        ];
+      }
+      saveSub(draft, iface, (sub) => ({ ...sub, enabled: setting.up }));
+      return [
+        ok(`${name} is now ${setting.up ? 'up' : 'down'}`),
+        ...(setting.up && !port.enabled ? [muted(`  port ${port.id} on ${device.label} is down: it answers nobody until it is up`)] : []),
+        ...made,
+      ];
+    }
+
+    case 'ip': {
+      if (setting.address === null) {
+        saveSub(draft, iface, (sub) => without(sub, 'ip', 'subnet'));
+        return [ok(`${name} has no address now`)];
+      }
+      if (!isValidIP(setting.address)) return [err(`"${setting.address}" is not a valid IPv4 address`)];
+      const subnet = setting.prefix !== undefined ? prefixToMask(setting.prefix) : iface.subnet || DEFAULT_MASK;
+      // Its network must be its own: not one another interface of the device is on
+      const address: SubInterface = { ...iface.sub, ip: setting.address, subnet };
+      const ports = (draft.ports ?? []).map((p) =>
+        p.id === id.portId ? { ...p, subinterfaces: (p.subinterfaces ?? []).map((s) => (s.vlan === id.vlan ? address : s)) } : p
+      );
+      const changed = ports.find((p) => p.id === id.portId) as Port;
+      const index = (changed.subinterfaces ?? []).findIndex((s) => s.vlan === id.vlan);
+      const problems = subinterfaceProblems(device.type, ports, changed, index, device.nics ?? [], dictionaryOf('en'));
+      const problem = problems.address ?? problems.overlap;
+      if (problem) return [err(problem)];
+      saveSub(draft, iface, (sub) => ({ ...sub, ip: setting.address ?? undefined, subnet }));
+      return [
+        ok(`${name}: ${setting.address} / ${subnet}`),
+        ...duplicateAddressWarning(setting.address, device, topo),
+        ...made,
+      ];
+    }
+
+    case 'zone': {
+      if (!device.type.toLowerCase().includes('firewall')) {
+        return [err(`security zones are set on the ports of a firewall: ${device.label} is a ${device.type}`)];
+      }
+      if (setting.zone === null) {
+        saveSub(draft, iface, (sub) => without(sub, 'securityZone'));
+        return [ok(`${name} is in no security zone now`)];
+      }
+      const zone = setting.zone;
+      saveSub(draft, iface, (sub) => ({ ...sub, securityZone: zone }));
+      return [ok(`${name} is now in zone ${zone}`), ...made];
+    }
+
+    case 'nat': {
+      const doing = iface.sub.nat === true;
+      if (existing && doing === setting.on) {
+        return [muted(`${name} ${doing ? 'already does NAT' : 'does no NAT already'}`)];
+      }
+      if (!setting.on) {
+        saveSub(draft, iface, (sub) => without(sub, 'nat'));
+        return [ok(`${name} no longer does NAT: what leaves by it keeps its own address`)];
+      }
+      saveSub(draft, iface, (sub) => ({ ...sub, nat: true }));
+      if (!isValidIP(iface.ip)) {
+        return [
+          ok(`${name} now does NAT`),
+          muted(`  it has no address yet: nothing is translated until it has one (interface ${ifaceId} ip <address>)`),
+          ...made,
+        ];
+      }
+      return [ok(`${name} now does NAT: what leaves by it takes the address ${iface.ip}`), ...made];
+    }
+
+    case 'pool': {
+      const lines = runPool(draft, topo, iface, name, setting.pool);
+      return existing || lines[0]?.tone === 'error' ? lines : [...lines, ...made];
+    }
+  }
+}
+
 /** `1 address` / `100 addresses` */
 function countAddresses(count: number): string {
   return `${count} address${count === 1 ? '' : 'es'}`;
@@ -1604,6 +2068,10 @@ function runInterface(
   const found = targetDevice(deviceQuery, context, `interface ${ifaceId} … on <device>`);
   if ('errorLines' in found) return found.errorLines;
   const { device, topo } = found;
+
+  // `1.10`: the sub-interface of VLAN 10 on port 1
+  const sub = subInterfaceId(ifaceId);
+  if (sub) return runSubinterface(device, topo, sub, ifaceId, setting);
 
   const iface = findInterface(device, ifaceId);
   if (!iface) {
@@ -1703,14 +2171,14 @@ function runInterface(
       const wasAware = isVlanAware(device);
       let port: Port;
       if (setting.what === 'access') {
-        port = { ...iface.port, portType: 'access', vlan: setting.vlan };
+        port = { ...without(iface.port, 'nativeVlan'), portType: 'access', vlan: setting.vlan };
       } else if (setting.what === 'trunk') {
         port =
           setting.vlans.length > 0
             ? { ...iface.port, portType: 'trunk', vlan: setting.vlans }
             : { ...without(iface.port, 'vlan'), portType: 'trunk' };
       } else {
-        port = { ...without(iface.port, 'vlan'), portType: 'access' };
+        port = { ...without(iface.port, 'vlan', 'nativeVlan'), portType: 'access' };
       }
       savePort(device, port);
 
@@ -1727,6 +2195,37 @@ function runInterface(
       } else if (wasAware && !isVlanAware(after)) {
         lines.push(muted(`  no port of ${device.label} has a VLAN any more: it forwards everything as it comes`));
       }
+      return lines;
+    }
+
+    case 'native': {
+      if (iface.kind !== 'port' || !isSwitchLike(device)) {
+        return [err(`a native VLAN is set on a trunk port of a switch: ${device.label} is a ${device.type}`)];
+      }
+      const mode = portVlanMode(iface.port);
+      if (mode.kind !== 'trunk') {
+        return [
+          err(`${name} is an access port: a native VLAN is the VLAN a trunk carries untagged`),
+          muted(`  make it a trunk first: interface ${ifaceId} trunk <vlans>|all on ${device.label}`),
+        ];
+      }
+      // VLAN 1 is what a trunk has when it names none
+      const vlan = setting.vlan === null || setting.vlan === 1 ? 1 : setting.vlan;
+      if (mode.native === vlan) return [muted(`${name}: the native VLAN is ${vlan} already`)];
+      const port = vlan === 1 ? without(iface.port, 'nativeVlan') : { ...iface.port, nativeVlan: vlan };
+      savePort(device, port);
+
+      const after = { ...device, ports: (device.ports ?? []).map((p) => (p.id === port.id ? port : p)) };
+      const lines = [ok(`${name}: native VLAN is now ${vlan}${vlan === 1 ? ' (the default)' : ''}`)];
+      if (mode.vlans.length > 0 && !mode.vlans.includes(vlan)) {
+        lines.push(muted(`  warning: VLAN ${vlan} is not in the list of the trunk: untagged frames of it are not carried`));
+      }
+      if (!isVlanAware(device) && isVlanAware(after)) {
+        lines.push(muted(`  ${device.label} now applies VLANs port by port: the ports you did not set are in VLAN 1`));
+      } else if (isVlanAware(device) && !isVlanAware(after)) {
+        lines.push(muted(`  no port of ${device.label} has a VLAN any more: it forwards everything as it comes`));
+      }
+      lines.push(muted('  both ends of a cable should agree: with different native VLANs, untagged frames change VLAN'));
       return lines;
     }
 
@@ -1797,84 +2296,96 @@ function runInterface(
       ];
     }
 
-    case 'pool': {
-      // A router or a firewall serves from its ports, a server from its cards
-      const canServe = iface.kind === 'port' ? isL3Capable(device) : servesDhcp(device) && !isL3Capable(device);
-      if (!canServe) {
-        return [
-          err(
-            `addresses are handed out by a port of a router or a firewall, or by a card of a server: ` +
-              `${device.label} is a ${device.type}`
-          ),
-        ];
-      }
-      const labelOf = (deviceId: string) => topo.devices.find((d) => d.id === deviceId)?.label ?? deviceId;
-      const stateOf = (dhcp: DhcpResolution) =>
-        dhcp.pools.find((pool) => pool.deviceId === device.id && pool.interfaceKey === iface.key);
-      const current = poolOf(iface);
-
-      if (setting.pool === null) {
-        if (!current) return [muted(`${name} hands out no addresses already`)];
-        const served = stateOf(resolveDhcp(topo))?.leases ?? [];
-        if (iface.kind === 'port') savePort(device, without(iface.port, 'dhcpServer'));
-        else saveNic(device, without(iface.nic, 'dhcpServer'));
-        // Who had an address from it, and has none from anybody now
-        const after = resolveDhcp(snapshot());
-        const left = served
-          .filter((lease) => leaseOf(after, lease.deviceId, lease.nicId) === undefined)
-          .map((lease) => labelOf(lease.deviceId));
-        return [
-          ok(`${name} no longer hands out addresses`),
-          ...(left.length > 0 ? [muted(`  without an address now: ${left.join(', ')}`)] : []),
-        ];
-      }
-
-      const gateway = (setting.pool.gateway ?? '').trim();
-      const dns = (setting.pool.dns ?? '').trim();
-      const pool: DhcpPool = {
-        start: setting.pool.start.trim(),
-        end: setting.pool.end.trim(),
-        ...(gateway ? { gateway } : {}),
-        ...(dns ? { dns } : {}),
-      };
-      const problem = poolProblem(device, iface, pool);
-      if (problem) return [err(problem.text)];
-      if (
-        current &&
-        current.start === pool.start &&
-        current.end === pool.end &&
-        (current.gateway ?? '') === gateway &&
-        (current.dns ?? '') === dns
-      ) {
-        return [muted(`${name} already hands out ${pool.start} to ${pool.end}`)];
-      }
-      if (iface.kind === 'port') savePort(device, { ...iface.port, dhcpServer: pool });
-      else saveNic(device, { ...iface.nic, dhcpServer: pool });
-
-      const after = resolveDhcp(snapshot());
-      const state = stateOf(after);
-      const handed = state?.gateway
-        ? `gateway ${state.gateway}`
-        : 'no gateway: its clients talk inside their network only';
-      const lines = [
-        ok(
-          `${name} now hands out ${pool.start} to ${pool.end}: ${countAddresses(state?.size ?? 0)}, ` +
-            `${handed}${dns ? `, DNS server ${dns}` : ''}`
-        ),
-      ];
-      const leases = state?.leases ?? [];
-      lines.push(
-        leases.length > 0
-          ? muted(`  leased now: ${leases.map((lease) => `${labelOf(lease.deviceId)} ${lease.ip}`).join(', ')}`)
-          : muted('  no card on its network asks for an address yet: interface <name> dhcp on <device>')
-      );
-      after.rivals.forEach((group, index) => {
-        if (group.some((rival) => rival === state)) lines.push(muted(`  warning: ${after.warnings[index]}`));
-      });
-      if (!iface.enabled) lines.push(muted(`  ${name} is down: it answers nobody until it is up`));
-      return lines;
-    }
+    case 'pool':
+      return runPool(device, topo, iface, name, setting.pool);
   }
+}
+
+/**
+ * `interface <n> pool …`: the addresses an interface hands out. A port, a
+ * sub-interface of a router or a firewall, or a card of a server.
+ */
+function runPool(
+  device: NetworkDevice,
+  topo: Topology,
+  iface: DeviceInterface,
+  name: string,
+  requested: DhcpPool | null
+): TerminalLine[] {
+  // A router or a firewall serves from its ports, a server from its cards
+  const canServe = iface.kind !== 'nic' ? isL3Capable(device) : servesDhcp(device) && !isL3Capable(device);
+  if (!canServe) {
+    return [
+      err(
+        `addresses are handed out by a port of a router or a firewall, or by a card of a server: ` +
+          `${device.label} is a ${device.type}`
+      ),
+    ];
+  }
+  const labelOf = (deviceId: string) => topo.devices.find((d) => d.id === deviceId)?.label ?? deviceId;
+  const stateOf = (dhcp: DhcpResolution) =>
+    dhcp.pools.find((pool) => pool.deviceId === device.id && pool.interfaceKey === iface.key);
+  const current = poolOf(iface);
+
+  if (requested === null) {
+    if (!current) return [muted(`${name} hands out no addresses already`)];
+    const served = stateOf(resolveDhcp(topo))?.leases ?? [];
+    savePool(device, iface, undefined);
+    // Who had an address from it, and has none from anybody now
+    const after = resolveDhcp(snapshot());
+    const left = served
+      .filter((lease) => leaseOf(after, lease.deviceId, lease.nicId) === undefined)
+      .map((lease) => labelOf(lease.deviceId));
+    return [
+      ok(`${name} no longer hands out addresses`),
+      ...(left.length > 0 ? [muted(`  without an address now: ${left.join(', ')}`)] : []),
+    ];
+  }
+
+  const gateway = (requested.gateway ?? '').trim();
+  const dns = (requested.dns ?? '').trim();
+  const pool: DhcpPool = {
+    start: requested.start.trim(),
+    end: requested.end.trim(),
+    ...(gateway ? { gateway } : {}),
+    ...(dns ? { dns } : {}),
+  };
+  const problem = poolProblem(device, iface, pool);
+  if (problem) return [err(problem.text)];
+  if (
+    current &&
+    current.start === pool.start &&
+    current.end === pool.end &&
+    (current.gateway ?? '') === gateway &&
+    (current.dns ?? '') === dns
+  ) {
+    return [muted(`${name} already hands out ${pool.start} to ${pool.end}`)];
+  }
+  savePool(device, iface, pool);
+
+  const after = resolveDhcp(snapshot());
+  const state = stateOf(after);
+  const handed = state?.gateway
+    ? `gateway ${state.gateway}`
+    : 'no gateway: its clients talk inside their network only';
+  const lines = [
+    ok(
+      `${name} now hands out ${pool.start} to ${pool.end}: ${countAddresses(state?.size ?? 0)}, ` +
+        `${handed}${dns ? `, DNS server ${dns}` : ''}`
+    ),
+  ];
+  const leases = state?.leases ?? [];
+  lines.push(
+    leases.length > 0
+      ? muted(`  leased now: ${leases.map((lease) => `${labelOf(lease.deviceId)} ${lease.ip}`).join(', ')}`)
+      : muted('  no card on its network asks for an address yet: interface <name> dhcp on <device>')
+  );
+  after.rivals.forEach((group, index) => {
+    if (group.some((rival) => rival === state)) lines.push(muted(`  warning: ${after.warnings[index]}`));
+  });
+  if (!iface.enabled) lines.push(muted(`  ${name} is down: it answers nobody until it is up`));
+  return lines;
+
 }
 
 /* ── routes ───────────────────────────────────────────────────────────── */
@@ -2173,8 +2684,14 @@ function runForwardAdd(
   if (!isL3Capable(device)) {
     return [err(`${device.label} is a ${device.type}: forwards belong on routers and firewalls`)];
   }
-  const iface = findInterface(device, command.iface);
-  if (!iface || iface.kind !== 'port') {
+  // `1.10` publishes the address of the sub-interface of VLAN 10 on port 1
+  const sub = subInterfaceId(command.iface);
+  const iface = sub ? undefined : findInterface(device, command.iface);
+  if (sub) {
+    if (!subInterfaceAt(device, sub.portId, sub.vlan)) {
+      return [err(`${device.label} has no interface ${command.iface}`), muted(`  make it first: add interface ${command.iface} on ${device.label}`)];
+    }
+  } else if (!iface || iface.kind !== 'port') {
     return [err(`${device.label} has no interface "${command.iface}" (it has: ${interfaceNames(device)})`)];
   }
 
@@ -2195,13 +2712,18 @@ function runForwardAdd(
   const forward: PortForward = {
     id: nextId('forward', forwards),
     service: command.service,
-    port: iface.port.id,
+    port: sub ? sub.portId : (iface as Extract<typeof iface, { kind: 'port' }>).port.id,
+    ...(sub ? { vlan: sub.vlan } : {}),
     to,
   };
   const problem = forwardProblem(device, forward);
   if (problem) return [err(problem)];
   const same = forwards.findIndex(
-    (entry) => entry.service === forward.service && entry.port === forward.port && entry.to === forward.to
+    (entry) =>
+      entry.service === forward.service &&
+      entry.port === forward.port &&
+      entry.vlan === forward.vlan &&
+      entry.to === forward.to
   );
   if (same !== -1) return [muted(`${device.label} already has it: forward ${same + 1}`)];
 
@@ -2215,6 +2737,7 @@ function runForwardAdd(
     (entry) =>
       entry.enabled !== false &&
       entry.port === forward.port &&
+      entry.vlan === forward.vlan &&
       (entry.service === 'any' || forward.service === 'any' || entry.service === forward.service)
   );
   if (before !== -1) {
@@ -2789,6 +3312,7 @@ function showFailures(): TerminalLine[] {
 export const COMMAND_REFERENCE: Array<[string, string]> = [
   ['ping <target> [from <device>]', 'does it answer? request and reply'],
   ['trace <target> [from <device>] [as web|email|dns]', 'one way, hop by hop, with what each device did'],
+  ['traceroute <target> [from <device>]', 'the routers on the way, with the time to each (also tracert)'],
   ['browse | mail | download <target> [from <device>]', 'a whole web, email or download exchange'],
   ['resolve <name> [from <device>]', 'ask the DNS server of a device what address a name stands for'],
   ['show devices | vlans | connections', 'topology overview'],
@@ -2804,6 +3328,9 @@ export const COMMAND_REFERENCE: Array<[string, string]> = [
   ['interface <n> up|down on <device>', 'interface state (also enable|disable port <n>)'],
   ['interface <n> ip <address>/<prefix> on <device>', 'address of a router/firewall port or network card'],
   ['interface <n> access <vlan> | trunk <vlans>|all | default', 'VLAN of a switch port'],
+  ['interface <n> native <vlan>|none on <switch>', 'the VLAN a trunk carries untagged (native VLAN, 1 unless set)'],
+  ['interface <n>.<vlan> ip <address>/<prefix> on <router>', 'a sub-interface: one VLAN on a router port (router on a stick)'],
+  ['add|remove interface <n>.<vlan> on|from <router>', 'make or take away a sub-interface (up|down, zone, nat, pool too)'],
   ['interface <n> zone trust|untrust|dmz|none on <device>', 'security zone of a firewall port'],
   ['interface <n> nat [off] on <device>', 'source NAT on a router/firewall port: what leaves takes its address'],
   ['interface <name> dhcp [off] on <device>', 'a network card takes its address from a DHCP server'],
@@ -2812,7 +3339,7 @@ export const COMMAND_REFERENCE: Array<[string, string]> = [
   ['add route <network>|default via <next hop> on <device>', 'static route (remove route <network> from <device>)'],
   ['add backup route <network> via <next hop> on <device>', 'second route to a network, used when the line of the first is down'],
   ['add rule allow|deny <service> from <src> to <dst> on <fw>', 'rule of a router or firewall (remove rule <n> from <fw>)'],
-  ['add forward <svc> from interface <n> to <address> on <dev>', 'publish a service inside (remove forward <n> from <dev>)'],
+  ['add forward <svc> from interface <n> to <address> on <dev>', 'publish a service inside (remove forward <n> from <dev>); <n> may be <port>.<vlan>'],
   ['add record <name> <address> on <server>', 'a name a DNS server answers for (remove record <n>|<name> from <server>)'],
   ['add vlan <id> to <device>', 'VLAN list of a device (remove vlan <id> from <device>)'],
   ['connect <A> to <B>', 'create a link (disconnect <A> from <B>)'],
@@ -2882,6 +3409,8 @@ export function executeCommand(rawInput: string, context: TerminalContext): Exec
         ...runDiagnostic('trace', command.target, command.from, context, command.service),
         context,
       };
+    case 'traceroute':
+      return { ...runTraceroute(command.target, command.from, context), context };
     case 'flow':
       return { ...runFlow(command.model, command.target, command.from, context), context };
     case 'resolve':
@@ -2905,6 +3434,10 @@ export function executeCommand(rawInput: string, context: TerminalContext): Exec
       return { lines: runLinkSet(command.a, command.b, command.settings), context };
     case 'stp-set':
       return { lines: runStp(command.setting, command.device, context), context };
+    case 'subinterface-add':
+      return { lines: runSubinterfaceAdd(command.iface, command.device, context), context };
+    case 'subinterface-remove':
+      return { lines: runSubinterfaceRemove(command.iface, command.device, context), context };
     case 'port-enable':
       return { lines: runPort('enable', command.port, command.device, context), context };
     case 'port-disable':

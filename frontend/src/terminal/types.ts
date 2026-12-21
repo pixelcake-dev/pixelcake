@@ -15,7 +15,7 @@ import type { DhcpPool, LinkMedium, ServiceName } from '@/types';
  * docs/terminal-commands.md carries the same number in its title, and a test
  * holds the two together.
  */
-export const NCL_VERSION = '0.7';
+export const NCL_VERSION = '0.8';
 
 /** One rendered line of terminal output */
 export interface TerminalLine {
@@ -63,7 +63,9 @@ export type InterfaceSetting =
   /** DHCP server on the interface: the addresses it hands out; null stops it */
   | { what: 'pool'; pool: DhcpPool | null }
   /** The DNS server a network card asks; null: none */
-  | { what: 'dns'; address: string | null };
+  | { what: 'dns'; address: string | null }
+  /** The native VLAN of a switch trunk (the one that crosses untagged); null: back to VLAN 1 */
+  | { what: 'native'; vlan: number | null };
 
 /** What `link <A> to <B> …` sets on the cable between two devices */
 export type LinkSetting =
@@ -98,6 +100,8 @@ export type FailureTarget =
 export type Command =
   | { kind: 'ping'; target: string; from?: string }
   | { kind: 'trace'; target: string; from?: string; service?: ServiceName }
+  /** `traceroute` / `tracert`: the routers on the way, found out with echo requests of growing time to live */
+  | { kind: 'traceroute'; target: string; from?: string }
   | { kind: 'flow'; model: 'web' | 'email' | 'download'; target: string; from?: string }
   /** `resolve <name>`: ask the DNS server of a device for the address of a name */
   | { kind: 'resolve'; name: string; from?: string }
@@ -114,6 +118,10 @@ export type Command =
   | { kind: 'link-set'; a: string; b: string; settings: LinkSetting[] }
   /** `spanning-tree on|off|priority <n> [on] <switch>` */
   | { kind: 'stp-set'; setting: StpSetting; device?: string }
+  /** `add interface <port>.<vlan> [on] <router>`: a sub-interface, as typed (`1.10`), without a setting */
+  | { kind: 'subinterface-add'; iface: string; device?: string }
+  /** `remove interface <port>.<vlan> [from] <router>` */
+  | { kind: 'subinterface-remove'; iface: string; device?: string }
   | { kind: 'port-enable'; port: number; device?: string }
   | { kind: 'port-disable'; port: number; device?: string }
   /** `iface` is a port number or a NIC name, as typed */
@@ -140,7 +148,7 @@ export type Command =
   | {
       kind: 'forward-add';
       service: ServiceName | 'any';
-      /** The port whose address is published: its number, as typed */
+      /** The port whose address is published: its number, as typed (`1`, or `1.10` for a sub-interface) */
       iface: string;
       /** An address inside — or a device name, resolved by the executor */
       to: string;

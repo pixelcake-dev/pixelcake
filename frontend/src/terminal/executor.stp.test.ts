@@ -504,8 +504,8 @@ describe('what spanning tree does to a question', () => {
 
 describe('help', () => {
   it('names the version of the language', () => {
-    expect(NCL_VERSION).toBe('0.7');
-    expect(say('help')[0]).toContain('NCL v0.7');
+    expect(NCL_VERSION).toBe('0.8');
+    expect(say('help')[0]).toContain('NCL v0.8');
   });
 
   it('lists both commands of spanning tree', () => {

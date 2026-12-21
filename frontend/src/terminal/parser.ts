@@ -146,10 +146,12 @@ const ADD_USAGE =
   'try: add vlan <id> [to] <device> | add route <network> via <next hop> [on <device>] | ' +
   'add rule allow|deny <service> from <source> to <destination> [on <device>] | ' +
   'add forward <service> from interface <n> to <address> [on <device>] | ' +
+  'add interface <port>.<vlan> [on <router>] | ' +
   'add record <name> <address> [on <server>]';
 const REMOVE_USAGE =
   'try: remove vlan <id> from <device> | remove route <network> [from <device>] | ' +
   'remove rule <n> [from <device>] | remove forward <n> [from <device>] | ' +
+  'remove interface <port>.<vlan> [from <router>] | ' +
   'remove record <n>|<name> [from <server>]';
 const SET_USAGE = 'try: set ip|gateway|subnet|name [of] <device> [to] <value>';
 
@@ -292,6 +294,12 @@ function parseTrace(rest: Token[], raw: string): Command {
   return service !== undefined ? { kind: 'trace', ...args, service } : { kind: 'trace', ...args };
 }
 
+/** `traceroute|tracert <target> [from <device>]`: the routers on the way, one by one */
+function parseTraceroute(rest: Token[], raw: string): Command {
+  const args = parseTargetFrom(rest);
+  return args ? { kind: 'traceroute', ...args } : unknown(raw, 'try: traceroute <target> [from <device>]');
+}
+
 /** `browse|mail|download <target> [from <device>]`: a whole exchange, request and answer */
 function parseFlow(
   model: 'web' | 'email' | 'download',
@@ -418,13 +426,18 @@ function vlanId(text: string): number | undefined {
  *                                   router/firewall port or server card:
  *                                   DHCP server for its network
  *   dns <address> | none            network card: the DNS server it asks
+ *   native <vlan> | none            switch trunk: the VLAN that crosses untagged
+ *
+ * `<id>` may also be `<port>.<vlan>` (`1.10`): the sub-interface of VLAN 10
+ * on port 1 of a router or a firewall. It takes up|down, ip, zone, nat and
+ * pool; the first setting makes it.
  */
 function parseInterface(rest: Token[], raw: string): Command {
   const usage = 'try: interface <n> up|down [on] <device>';
   const more =
     'also: ip <address>[/<prefix>]|none, gateway <address>|none, access <vlan>, ' +
     'trunk <vlans>|all, default, zone trust|untrust|dmz|none, nat [off], dhcp [off], ' +
-    'pool <first> to <last>|none, dns <address>|none';
+    'pool <first> to <last>|none, dns <address>|none, native <vlan>|none';
   const idToken = rest[0];
   if (idToken === undefined) return unknown(raw, `${usage} — ${more}`);
   const iface = idToken.text;
@@ -585,6 +598,16 @@ function parseInterface(rest: Token[], raw: string): Command {
         return unknown(raw, 'try: interface <name> dns <address> [on] <device> — or "dns none"');
       }
       return withDevice({ what: 'dns', address: isNone(value) ? null : value.text }, 3);
+    }
+    case 'native': {
+      const hint = 'try: interface <n> native <vlan> [on] <device> — or "native none" for VLAN 1';
+      if (value === undefined) return unknown(raw, hint);
+      if (isNone(value)) return withDevice({ what: 'native', vlan: null }, 3);
+      const vlan = vlanId(value.text);
+      if (vlan === undefined) {
+        return unknown(raw, `VLAN id must be a number from 1 to 4094, got "${value.text}" — ${hint}`);
+      }
+      return withDevice({ what: 'native', vlan }, 3);
     }
     default:
       return unknown(raw, `missing up|down — ${usage} — ${more}`);
@@ -747,12 +770,12 @@ function parseForwardAdd(rest: Token[], raw: string): Command {
 
   const tail = rest.slice(index);
   if (tail.length === 0 || tail[0].quoted || tail[0].lower !== 'from') return unknown(raw, usage);
-  // `from interface 3`, `from port 3`, `from 3`
+  // `from interface 3`, `from port 3`, `from 3`; `from interface 1.10` is a sub-interface
   let at = 1;
   if (tail[at] !== undefined && !tail[at].quoted && ['interface', 'port'].includes(tail[at].lower)) at++;
   const ifaceToken = tail[at];
   if (ifaceToken === undefined) return unknown(raw, usage);
-  if (!/^\d+$/.test(ifaceToken.text)) {
+  if (!/^\d+(\.\d+)?$/.test(ifaceToken.text)) {
     return unknown(raw, `a forward is published from a port: "${ifaceToken.text}" is not a port number — ${usage}`);
   }
   const toToken = tail[at + 1];
@@ -828,6 +851,26 @@ function parseRecordRemove(rest: Token[], raw: string): Command {
     : { kind: 'record-remove', record: recordToken.text };
 }
 
+/** `add|remove interface <port>.<vlan> [on|from <router>]`: a sub-interface, made or taken away */
+function parseSubinterface(action: 'add' | 'remove', rest: Token[], raw: string): Command {
+  const usage =
+    action === 'add'
+      ? 'try: add interface <port>.<vlan> [on] <router>'
+      : 'try: remove interface <port>.<vlan> [from] <router>';
+  const idToken = rest[0];
+  if (idToken === undefined) return unknown(raw, usage);
+  const [port, vlan, ...extra] = idToken.text.split('.');
+  if (!/^\d+$/.test(port ?? '') || vlan === undefined || extra.length > 0) {
+    return unknown(raw, `a sub-interface is written <port>.<vlan>, as 1.10 — ${usage}`);
+  }
+  if (vlanId(vlan) === undefined) {
+    return unknown(raw, `VLAN id must be a number from 1 to 4094, got "${vlan}" — ${usage}`);
+  }
+  const device = joinTokens(stripLeadingNoise(rest.slice(1), ['on', 'from', 'of', 'to']));
+  const kind = action === 'add' ? 'subinterface-add' : 'subinterface-remove';
+  return device ? { kind, iface: idToken.text, device } : { kind, iface: idToken.text };
+}
+
 /** `add vlan|route|rule|forward|record …` / `remove|delete vlan|route|rule|forward|record …` */
 function parseAddRemove(action: 'add' | 'remove', rest: Token[], raw: string): Command {
   const noun = rest[0] !== undefined && !rest[0].quoted ? rest[0].lower : '';
@@ -852,6 +895,7 @@ function parseAddRemove(action: 'add' | 'remove', rest: Token[], raw: string): C
     return action === 'add' ? parseRecordAdd(rest.slice(1), raw) : parseRecordRemove(rest.slice(1), raw);
   }
   if (noun === 'vlan') return parseVlan(action === 'add' ? 'vlan-add' : 'vlan-remove', rest, raw);
+  if (noun === 'interface') return parseSubinterface(action, rest.slice(1), raw);
   return unknown(raw, action === 'add' ? ADD_USAGE : REMOVE_USAGE);
 }
 
@@ -1081,9 +1125,10 @@ export function parse(input: string): Command {
     case 'ping':
       return parsePing(rest, raw);
     case 'trace':
+      return parseTrace(rest, raw);
     case 'traceroute':
     case 'tracert':
-      return parseTrace(rest, raw);
+      return parseTraceroute(rest, raw);
     case 'browse':
     case 'web':
     case 'curl':

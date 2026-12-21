@@ -33,6 +33,8 @@ import { useEscapeToClose } from '@/components/ui/useEscapeToClose';
 /** Live diagnostic session: hop lines printed as the packet travels */
 interface LiveSession {
   hopLines: TerminalLine[];
+  /** The stretch of the path each of `hopLines` is printed at (line i: stretch i, unless the command says) */
+  hopAt: number[];
   finalLines: TerminalLine[];
   /** Number of hopLines already printed */
   printed: number;
@@ -256,10 +258,12 @@ const TerminalModal = () => {
       if (state.isRunning) {
         // A lookup that came first: what it found, once the packet is back from it
         const batch = state.currentHop >= live.offset ? live.lookupLines.splice(0) : [];
-        const upTo = Math.min(state.currentHop - live.offset, live.hopLines.length - 1);
-        if (upTo >= live.printed) {
-          batch.push(...live.hopLines.slice(live.printed, upTo + 1));
-          live.printed = upTo + 1;
+        const reached = state.currentHop - live.offset;
+        let upTo = live.printed;
+        while (upTo < live.hopLines.length && live.hopAt[upTo] <= reached) upTo++;
+        if (upTo > live.printed) {
+          batch.push(...live.hopLines.slice(live.printed, upTo));
+          live.printed = upTo;
         }
         if (batch.length > 0) {
           setLines((prev) => [...prev, ...batch]);
@@ -348,7 +352,7 @@ const TerminalModal = () => {
     // subscription above reveal the output hop by hop. The prompt stays
     // blocked (isBusy) until the run completes or Ctrl+C interrupts it.
     if (result.liveTrace) {
-      const { animationPath, animationLinks, flowModel, hopLines, finalLines, lookup, outcome } =
+      const { animationPath, animationLinks, flowModel, hopLines, hopAt, finalLines, lookup, outcome } =
         result.liveTrace;
       const simulation = useSimulationStore.getState();
       if (simulation.isRunning) {
@@ -356,6 +360,7 @@ const TerminalModal = () => {
       }
       liveRef.current = {
         hopLines,
+        hopAt: hopAt ?? hopLines.map((_, index) => index),
         finalLines,
         printed: 0,
         offset: lookup?.hops ?? 0,

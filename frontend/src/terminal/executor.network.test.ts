@@ -562,6 +562,7 @@ describe('a firewall at the edge, from the terminal', () => {
     expect(verdict('ping Ext from PC-1')).toBe('Reply from 203.0.113.50: hops=5 time=0.82ms');
     expect(transcript('ping Web-01 from Ext')).toEqual([
       'Pinging Web-01 (192.168.20.10) from Ext...',
+      'Request timed out.',
       'Ping failed (blocked): request: firewall policy on FW-1: untrust → trust denied',
       '  dropped at: FW-1',
     ]);
@@ -662,6 +663,7 @@ describe('a firewall at the edge, from the terminal', () => {
     ]);
     expect(transcript('ping Web-01 from Ext')).toEqual([
       'Pinging Web-01 (192.168.20.10) from Ext...',
+      'Request timed out.',
       'Ping failed (blocked): request: firewall FW-1: no rule allows it, and the zone policy cannot decide: ' +
         'port 2 is in no zone',
       '  dropped at: FW-1',
@@ -731,6 +733,7 @@ describe('a firewall at the edge, from the terminal', () => {
     ]);
     expect(transcript('ping Web-01 from PC-1')).toEqual([
       'Pinging Web-01 (192.168.20.10) from PC-1...',
+      'Request timed out.',
       'Ping failed (blocked): request: router Router-1: denied by rule 1 (deny ping from any to 192.168.20.10)',
       '  dropped at: Router-1',
     ]);
@@ -850,7 +853,7 @@ describe('mail and the Internet on the site sample, from the terminal', () => {
       'Ping failed (blocked): request: Internet does not carry private addresses: 192.168.10.11 is ' +
       'not reachable from outside: no port forward publishes it for ping';
     expect(transcript('ping PC-Uffici-1 from Internet').slice(1)).toEqual([reason, '  dropped at: Internet']);
-    expect(transcript('ping PC-Uffici-1 from PC-Remoto').slice(1)).toEqual([reason, '  dropped at: Internet']);
+    expect(transcript('ping PC-Uffici-1 from PC-Remoto').slice(1)).toEqual(['Request timed out.', reason, '  dropped at: Internet']);
   });
 });
 
@@ -915,8 +918,9 @@ describe('NAT, from the terminal', () => {
     expect(portOf('FW-Edge', 3).nat).toBeUndefined();
     expect(output('interface 3 nat off on FW-Edge')).toEqual(['port 3 on FW-Edge does no NAT already']);
 
-    expect(transcript('ping Cliente-Remoto from PC-Vendite').slice(0, 3)).toEqual([
+    expect(transcript('ping Cliente-Remoto from PC-Vendite').slice(0, 4)).toEqual([
       'Pinging Cliente-Remoto (203.0.113.50) from PC-Vendite...',
+      'Request timed out.',
       'Ping failed (blocked): request: Internet does not carry private addresses: 192.168.10.12 has to be ' +
         'translated before it goes out, and NAT is off on port 3 on FW-Edge',
       '  dropped at: Internet',
@@ -990,6 +994,7 @@ describe('NAT, from the terminal', () => {
   it('a ping is not published: the name fails with the reason, the firewall itself answers', () => {
     expect(transcript('ping Portale-Clienti from Cliente-Remoto')).toEqual([
       'Pinging Portale-Clienti (172.16.0.10) from Cliente-Remoto...',
+      'Request timed out.',
       'Ping failed (blocked): request: Internet does not carry private addresses: 172.16.0.10 is not ' +
         'reachable from outside: no port forward publishes it for ping',
       '  dropped at: Internet',
@@ -1104,6 +1109,7 @@ describe('NAT, from the terminal', () => {
   it('is in the help', () => {
     expect(output('help nat').map(row => row.split('  ')[0])).toEqual([
       'show routes | rules | nat [of] <device>',
+      'interface <n> native <vlan>|none on <switch>',
       'interface <n> nat [off] on <device>',
     ]);
     expect(output('help forward')).toHaveLength(1);
@@ -1175,7 +1181,10 @@ describe('help', () => {
 
   it('finds the commands about one word', () => {
     expect(output('help route').map(row => row.split('  ')[0])).toEqual([
+      'traceroute <target> [from <device>]',
       'show routes | rules | nat [of] <device>',
+      'interface <n>.<vlan> ip <address>/<prefix> on <router>',
+      'add|remove interface <n>.<vlan> on|from <router>',
       'add route <network>|default via <next hop> on <device>',
       'add backup route <network> via <next hop> on <device>',
     ]);

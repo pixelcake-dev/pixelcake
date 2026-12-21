@@ -10,7 +10,7 @@
  * checked and tidied here too, as part of their port.
  */
 
-import { getT } from '@/i18n';
+import { getT, type Dictionary } from '@/i18n';
 import { isValidIP } from '@/utils/ipHelpers';
 import { isBlankPool, nicPoolProblemText, portPoolProblemText, tidyPool } from '@/utils/dhcpLabels';
 import { dnsServerProblem } from '@/utils/networkConfigValidation';
@@ -115,9 +115,10 @@ function overlappingInterface(
   port: Port,
   index: number,
   nics: NetworkInterfaceCard[],
-  network: Network
+  network: Network,
+  words: Dictionary
 ): string | undefined {
-  const say = getT().common.interfaces;
+  const say = words.common.interfaces;
   const clash = (label: string, ip: string | undefined, subnet: string | undefined) => {
     const other = keptNetwork(ip, subnet);
     return other && networksOverlap(network, other) ? `${label} (${formatNetwork(other)})` : undefined;
@@ -145,16 +146,19 @@ function overlappingInterface(
  * What is wrong with sub-interface number `index` of `port`, as typed: its
  * VLAN, its address or mask, its DHCP server, and whether its network is, or
  * overlaps, the network of another interface of the same device (`ports` and
- * `nics` are all of them). An empty object when it is fine.
+ * `nics` are all of them). An empty object when it is fine. The words are
+ * those of the interface, or of `words` (the terminal speaks English whatever
+ * the language of the interface is).
  */
 export function subinterfaceProblems(
   deviceType: string,
   ports: Port[],
   port: Port,
   index: number,
-  nics: NetworkInterfaceCard[] = []
+  nics: NetworkInterfaceCard[] = [],
+  words: Dictionary = getT()
 ): SubinterfaceProblems {
-  const t = getT();
+  const t = words;
   const sub = port.subinterfaces?.[index];
   const problems: SubinterfaceProblems = {};
   if (!sub) return problems;
@@ -179,7 +183,7 @@ export function subinterfaceProblems(
 
   const network = problems.address ? undefined : keptNetwork(sub.ip, sub.subnet);
   if (network) {
-    const other = overlappingInterface(ports, port, index, nics, network);
+    const other = overlappingInterface(ports, port, index, nics, network, t);
     if (other) problems.overlap = t.interfaces.problems.networkOverlaps(formatNetwork(network), other);
   }
   return problems;

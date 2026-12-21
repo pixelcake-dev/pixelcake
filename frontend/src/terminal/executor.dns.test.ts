@@ -693,7 +693,7 @@ describe('a name where a target goes', () => {
       '  note: DNS reply: firewall FW-Edge: no rule matches, zone policy trust → dmz allowed',
     ]);
     // the rule is for dns alone
-    expect(transcript('ping Srv-Auth from Portale-Clienti')[1]).toBe(
+    expect(transcript('ping Srv-Auth from Portale-Clienti')[2]).toBe(
       'Ping failed (blocked): request: firewall FW-Edge: no rule matches, zone policy dmz → trust denied'
     );
     expect(transcript('trace Srv-Auth from Portale-Clienti as dns').slice(-1)).toEqual([
