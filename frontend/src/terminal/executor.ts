@@ -2132,6 +2132,36 @@ function leaseLine(deviceId: string, nicId: string): TerminalLine {
   return muted(`  leased ${lease.ip} / ${lease.mask} gw ${lease.gateway || '-'}${dnsSuffix(lease.dns)} by ${from}`);
 }
 
+/**
+ * What the other end of the cable of a trunk does with the frames of its
+ * native VLAN, which cross untagged, when it does not keep them in that VLAN:
+ * a port of a VLAN-aware switch that puts untagged frames in another VLAN, or
+ * a router port with a sub-interface for that VLAN, which they now miss (an
+ * untagged frame reaches the address of the port). Nothing when the two ends
+ * agree, or when nothing is bound there.
+ */
+function nativeVlanAtOtherEnd(device: NetworkDevice, portKey: string, vlan: number, topo: Topology): TerminalLine[] {
+  const link = interfaceLinks(device, topo.devices, topo.connections).get(portKey);
+  const peer = link?.peer;
+  const far = link?.peerInterface;
+  if (!peer || far?.kind !== 'port') return [];
+  if (isSwitchLike(peer)) {
+    if (!isVlanAware(peer)) return [];
+    const mode = portVlanMode(far.port);
+    const untagged = mode.kind === 'trunk' ? mode.native : mode.vlan;
+    if (untagged === vlan) return [];
+    return [
+      muted(`  warning: ${far.label} on ${peer.label}, at the other end, puts untagged frames in VLAN ${untagged}: they change VLAN on this cable`),
+    ];
+  }
+  if ((far.port.subinterfaces ?? []).some((sub) => sub.vlan === vlan)) {
+    return [
+      muted(`  warning: VLAN ${vlan} now reaches ${peer.label} untagged, on the address of ${far.label}: sub-interface ${far.port.id}.${vlan} no longer gets it`),
+    ];
+  }
+  return [];
+}
+
 function runInterface(
   ifaceId: string,
   setting: InterfaceSetting,
@@ -2317,7 +2347,7 @@ function runInterface(
       } else if (isVlanAware(device) && !isVlanAware(after)) {
         lines.push(muted(`  no port of ${device.label} has a VLAN any more: it forwards everything as it comes`));
       }
-      lines.push(muted('  both ends of a cable should agree: with different native VLANs, untagged frames change VLAN'));
+      lines.push(...nativeVlanAtOtherEnd(after, iface.key, vlan, topo));
       return lines;
     }
 
