@@ -13,6 +13,7 @@ import type {
   GlobalNetworkSettings,
   NetworkConnection,
   NetworkDevice,
+  Port,
   ProjectFile,
   ProjectFileVersion,
   ProjectTemplates,
@@ -20,7 +21,15 @@ import type {
   StoredCanvas,
 } from '@/types';
 import { PROJECT_FILE_FORMAT, PROJECT_FILE_LATEST_VERSION, PROJECT_FILE_VERSION } from '@/types';
-import { isLinkDelay, isLinkLength, isLinkMedium, normalizeAddressing, normalizeBindings } from '@/engine';
+import {
+  DEFAULT_VLAN,
+  isLinkDelay,
+  isLinkLength,
+  isLinkMedium,
+  normalizeAddressing,
+  normalizeBindings,
+  portVlanMode,
+} from '@/engine';
 import { cleanupConnections } from '@/utils/cleanupConnections';
 import { isValidIP } from '@/utils/ipHelpers';
 import { fillSwitchMacs, isMac } from '@/utils/switchMac';
@@ -314,11 +323,18 @@ const DEVICE_NESTED: Record<string, Reorder> = {
   dnsRecords: each(RECORD_KEYS),
 };
 
+/** True when the engine reads the native VLAN of `port`: it is a trunk, and the VLAN is not 1 */
+function nativeVlanReadOn(port: Port): boolean {
+  const mode = portVlanMode(port);
+  return mode.kind === 'trunk' && mode.native !== DEFAULT_VLAN;
+}
+
 /**
  * The version a project is written in: 2 when the drawing uses what a 0.9.5
  * reader (version 1) would get wrong, 1 otherwise, so that file still opens
- * there. What it would get wrong: a port with sub-interfaces, a native VLAN
- * other than 1, a port forward that names a VLAN.
+ * there. What it would get wrong: a port with sub-interfaces, a trunk whose
+ * native VLAN is not 1, a port forward that names a VLAN. A native VLAN on a
+ * port that is not a trunk is read by nobody, there as here: it does not count.
  */
 export function projectFileVersion(project: ProjectFile): ProjectFileVersion {
   for (const canvas of project.canvases) {
@@ -328,7 +344,7 @@ export function projectFileVersion(project: ProjectFile): ProjectFileVersion {
         ports.some(
           port =>
             (Array.isArray(port.subinterfaces) && port.subinterfaces.length > 0) ||
-            (port.nativeVlan !== undefined && port.nativeVlan !== 1)
+            (port.nativeVlan !== undefined && nativeVlanReadOn(port))
         )
       ) {
         return PROJECT_FILE_LATEST_VERSION;
