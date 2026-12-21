@@ -792,10 +792,11 @@ function follow(sourceId: string, targetId: string, drawing: Topology, options: 
       if (isSource && !result.ok && result.refused) return { ...failed, refusedAtInterface: true };
       // A router that cannot get the packet across says so, unless what
       // stopped it on the way tells nobody (see L2Failure.silent). Its own
-      // way out being down is a route it no longer has
+      // way out being down (its cables cut, or none at all) is a route it no
+      // longer has
       if (result.ok || result.silent || decision.kind === 'assumed') return failed;
       const exit = decision.out.iface;
-      const down = exit !== undefined && deadInterfaces(current, topo).has(exit.key);
+      const down = result.uncabled === true || (exit !== undefined && deadInterfaces(current, topo).has(exit.key));
       return reported(failed, down ? 'net-unreachable' : 'host-unreachable');
     }
     if (!result.ok) break; // unreachable: record() returns the failure

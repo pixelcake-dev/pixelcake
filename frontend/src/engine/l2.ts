@@ -201,6 +201,11 @@ export interface L2Failure {
    * packet, as if it were down
    */
   refused?: boolean;
+  /**
+   * Set when no cable at all leaves the interface the frame is sent from:
+   * to its device, that interface is down, as one whose cables are cut
+   */
+  uncabled?: boolean;
 }
 
 /** A drop nobody reports: by a firewall, in a broadcast storm, by the Internet */
@@ -1096,12 +1101,14 @@ function targetMask(device: NetworkDevice, ip: string): string {
  */
 export function resolveOnLink(request: L2Request): L2Result {
   if (request.egress && startLinks(request).size === 0) {
-    return failure(
+    const uncabled = failure(
       request.topo,
       // (a sub-interface has the cables of its port)
       `${interfaceOn(cabledInterface(request.egress), request.from)} has no cable attached`,
       undefined
     );
+    uncabled.uncabled = true;
+    return uncabled;
   }
   const outcome = walk(request);
   if (outcome.found) return success(request.topo, outcome.found, 'address');

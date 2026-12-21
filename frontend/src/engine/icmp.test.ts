@@ -95,6 +95,18 @@ describe('who sends an ICMP error', () => {
     expect(down.icmpFrom?.kind).toBe('net-unreachable');
   });
 
+  it('a router whose way out has no cable at all: network unreachable, as for a cut one', () => {
+    // SW-1 went into port 3 of R2 by mistake: port 2, the one of PC-2's network, has nothing plugged in
+    const t = routed();
+    t.connections = [
+      ...t.connections.filter(connection => connection.id !== 'r2--sw1' && connection.id !== 'r2--pc3'),
+      link('r2', 'sw1', { sourcePort: 3, targetPort: 1 }),
+    ];
+    const result = traceRoute('pc1', 'pc2', t);
+    expect(result.failureReason).toBe('port 2 on R2 has no cable attached');
+    expect(result.icmpFrom).toEqual({ kind: 'net-unreachable', deviceId: 'r2', address: '10.0.0.2' });
+  });
+
   it('a router that cannot get the packet across its network: host unreachable', () => {
     // a cut cable further on
     const result = traceRoute('pc1', 'pc2', cut(routed(), 'sw1--pc2'));
