@@ -7,7 +7,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { device, host, link, port, route, rule, switchWith, topo } from '@/test/networkFixtures';
+import { device, forward, host, link, port, route, rule, switchWith, topo } from '@/test/networkFixtures';
 import type { NetworkDevice } from '@/types';
 import { withFailures } from './failures';
 import { planAndEvaluateFlow } from './flows';
@@ -238,6 +238,57 @@ describe('traceroute across the Internet', () => {
     const result = traceroute(edge(false), 'pc1', 'srv');
     expect(listed(result.hops)).toEqual(['1 edge 192.168.1.1', '2 *']);
     expect(result.stopReason).toMatch(/^Internet does not carry private addresses: 192\.168\.1\.10/);
+  });
+
+  it('a router behind a port forward answers, translated by the device that forwards', () => {
+    // Client ─ R-ISP ─ Internet ─ FW (publishes 10.0.1.10 at 203.0.113.2) ─ R-in ─ Server
+    const t = topo(
+      [
+        host('client', '198.51.100.10', '198.51.100.1', { label: 'Client' }),
+        device({
+          id: 'isp',
+          label: 'R-ISP',
+          type: 'Router',
+          ports: [port(1, { ip: '198.51.100.1' }), port(2, { ip: '203.0.113.1' })],
+        }),
+        device({ id: 'internet', label: 'Internet', type: 'Cloud' }),
+        device({
+          id: 'fw',
+          label: 'FW',
+          type: 'Router',
+          gateway: '203.0.113.1',
+          routes: [route('10.0.1.0/24', '10.0.0.2')],
+          ports: [port(1, { ip: '203.0.113.2', nat: true }), port(2, { ip: '10.0.0.1' })],
+          portForwards: [forward('any', 1, '10.0.1.10')],
+        }),
+        device({
+          id: 'rin',
+          label: 'R-in',
+          type: 'Router',
+          gateway: '10.0.0.1',
+          ports: [port(1, { ip: '10.0.0.2' }), port(2, { ip: '10.0.1.1' })],
+        }),
+        host('srv', '10.0.1.10', '10.0.1.1', { label: 'Server', type: 'Server' }),
+      ],
+      [
+        link('client', 'isp', { sourceNic: 'nic-1', targetPort: 1 }),
+        link('isp', 'internet', { sourcePort: 2 }),
+        link('internet', 'fw', { targetPort: 1 }),
+        link('fw', 'rin', { sourcePort: 2, targetPort: 1 }),
+        link('rin', 'srv', { sourcePort: 2, targetNic: 'nic-1' }),
+      ]
+    );
+    const result = traceroute(t, 'client', 'srv', { targetIp: '203.0.113.2' });
+    expect(result.verdict).toBe('success');
+    // R-in's answer leaves FW from the address the client sent its probes to
+    expect(listed(result.hops)).toEqual([
+      '1 isp 198.51.100.1',
+      '2 internet',
+      '3 fw 203.0.113.2',
+      '4 rin 203.0.113.2',
+      '5 srv 203.0.113.2 (destination)',
+    ]);
+    expect(result.hops[3].ms).toBeDefined();
   });
 });
 

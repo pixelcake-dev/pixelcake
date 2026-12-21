@@ -8,7 +8,10 @@
  * saw the packet come from. So a stateful firewall that let the packet
  * through lets the error through too, one that never saw the packet judges
  * the error as a new one (an error is ping to its rules), and a NAT device
- * on the way translates it back. Nobody sends an error about an error.
+ * on the way translates it back. A NAT device that translated the packet
+ * also gives the error from a router behind it the address the packet had
+ * on its other side, as real ones do (RFC 5508): the sender sees the error
+ * come from there. Nobody sends an error about an error.
  *
  * The error goes to the sender of the leg whose packet was dropped: when the
  * reply of a ping is dropped, the error goes to the device that was pinged,
@@ -108,7 +111,11 @@ export function droppedAtHome(trace: TraceResult, topo: Topology): boolean {
 export type SenderView =
   /** The reply */
   | { kind: 'reply' }
-  /** An ICMP error about its request came back from a router */
+  /**
+   * An ICMP error about its request came back from a router: `address` is
+   * where the sender sees it come from, the router's own unless a NAT device
+   * on the way back translated it
+   */
   | { kind: 'icmp'; icmp: IcmpKind; deviceId: string; address: string }
   /** The request left, and nothing came back */
   | { kind: 'timeout' }
@@ -132,7 +139,8 @@ export function senderView(flow: FlowResult, topo: Topology): SenderView {
   if (requestDropped && droppedAtHome(request.trace, topo)) return { kind: 'local' };
   const { icmp } = flow;
   if (requestDropped && icmp && icmp.leg === 0 && icmp.trace.verdict === 'success') {
-    return { kind: 'icmp', icmp: icmp.kind, deviceId: icmp.deviceId, address: icmp.address };
+    const address = icmp.trace.seenSourceIp ?? icmp.address;
+    return { kind: 'icmp', icmp: icmp.kind, deviceId: icmp.deviceId, address };
   }
   return { kind: 'timeout' };
 }

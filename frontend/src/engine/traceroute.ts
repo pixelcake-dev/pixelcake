@@ -57,7 +57,11 @@ export interface TracerouteHop {
    * internet:    an Internet or Cloud symbol, the routers of the providers
    */
   kind: 'router' | 'destination' | 'silent' | 'internet';
-  /** Who answered (router: from the interface the probe came in by) */
+  /**
+   * Who answered, and from where the sender sees the answer come: a router
+   * from the interface the probe came in by, unless a NAT device on the way
+   * back gave the answer its own address (a router behind a port forward)
+   */
   deviceId?: string;
   address?: string;
   /** Round trip of the probe that got this answer, in ms */
@@ -162,7 +166,9 @@ function probe(
     const back = icmpTrip(sent, sourceId, topo);
     if (!origin || back?.verdict !== 'success') return { kind: 'silent' };
     const ms = pathMs(upTo(sent, origin.deviceId), topo) + pathMs(back, topo) + END_DEVICE_MS;
-    return { kind: 'router', deviceId: origin.deviceId, address: origin.address, ms, ...(mark ? { mark } : {}) };
+    // (where the sender sees the answer come from: a NAT device on the way may have translated it)
+    const address = back.seenSourceIp ?? origin.address;
+    return { kind: 'router', deviceId: origin.deviceId, address, ms, ...(mark ? { mark } : {}) };
   };
 
   /** How many times each router answered, and in which order */

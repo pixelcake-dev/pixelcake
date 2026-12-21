@@ -699,8 +699,11 @@ function follow(sourceId: string, targetId: string, drawing: Topology, options: 
     /**
      * The source of the packet as it leaves a device in transit by `egress`:
      * a reply to a flow the device forwarded takes back the address the flow
-     * was sent to; a new flow that leaves by a port with NAT takes the
-     * address of that port, and the device remembers it.
+     * was sent to; an ICMP error about a flow the device translated, sent by
+     * a router behind it, takes the address the flow has on the side it
+     * leaves by (as real NAT devices do: RFC 5508); a new flow that leaves by
+     * a port with NAT takes the address of that port, and the device
+     * remembers it.
      */
     const translateSource = (egress: DeviceInterface | undefined) => {
       if (isSource) return;
@@ -711,6 +714,14 @@ function follow(sourceId: string, targetId: string, drawing: Topology, options: 
         if (known) {
           hopNotes.push(`NAT: source ${sourceIp} → ${known.outside} (reply to a forwarded flow)`);
           sourceIp = known.outside;
+          return;
+        }
+        const related = options.icmpError
+          ? natState.find(entry => entry.deviceId === current.id && entry.outside === egress?.ip)
+          : undefined;
+        if (related && related.outside !== sourceIp) {
+          hopNotes.push(`NAT: source ${sourceIp} → ${related.outside} (ICMP error about a translated flow)`);
+          sourceIp = related.outside;
         }
         return;
       }
