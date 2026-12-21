@@ -23,6 +23,10 @@
  * A reply carries the devices its request went through: a firewall lets it
  * pass as a reply only when it saw the request (see ./firewall).
  *
+ * A leg that a router drops, and says so, brings back the ICMP error to the
+ * sender of that leg (`icmp`, see ./icmp): the flow itself, its legs and its
+ * animation stay what they are.
+ *
  * Pure and deterministic: no React, no Zustand, no side effects.
  */
 
@@ -51,6 +55,7 @@ import type { Network } from './addressing';
 import { withLeases } from './dhcp';
 import { broadcastReach } from './l2';
 import { withOwnMemo } from './memo';
+import { icmpMessage } from './icmp';
 
 /** One evaluated segment of a flow (e.g. the SMTP submit leg of an email) */
 export interface FlowLeg {
@@ -349,6 +354,8 @@ function evaluateLegs(plans: LegPlan[], topo: Topology, planNotes: string[]): Fl
     }
 
     if (trace.verdict !== 'success') {
+      // (the router that dropped it may say so to the sender of the leg)
+      const icmp = icmpMessage(trace, legs.length - 1, plan.fromId, topo);
       return {
         verdict: trace.verdict,
         legs,
@@ -356,6 +363,7 @@ function evaluateLegs(plans: LegPlan[], topo: Topology, planNotes: string[]): Fl
         animationLinks,
         failureReason: `${plan.purpose}: ${trace.failureReason ?? 'failed'}`,
         notes,
+        ...(icmp ? { icmp } : {}),
       };
     }
   }

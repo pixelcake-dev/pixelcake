@@ -84,8 +84,11 @@ export type {
   InterfaceLink,
 } from './interfaces';
 
-export { traceRoute } from './trace';
+export { lowersTtl, traceRoute } from './trace';
 export type { TraceOptions } from './trace';
+
+export { droppedAtHome, icmpAnimation, icmpTrip, senderView } from './icmp';
+export type { SenderView } from './icmp';
 
 export {
   describeForward,
