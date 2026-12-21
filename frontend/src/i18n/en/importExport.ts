@@ -99,7 +99,7 @@ export const importExport: Dictionary['importExport'] = {
     subinterfacesIgnored: (deviceName: string) =>
       `${deviceName}: sub-interfaces only work on a router or a firewall; they are kept but ignored`,
     forwardVlanNotValid: (deviceName: string, number: number, value: string) =>
-      `${deviceName}: port forward ${number}: VLAN "${value}" out of range (1–4094), left out`,
+      `${deviceName}: port forward ${number}: VLAN "${value}" out of range (1–4094), forward left out`,
     deviceVlanOutOfRange: (deviceName: string, values: string) =>
       `${deviceName}: VLAN ${values} out of range (1–4094), left out`,
     connectionVlanOutOfRange: (number: number, values: string) =>

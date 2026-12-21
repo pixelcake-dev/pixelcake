@@ -289,11 +289,14 @@ function parseForwards(list: unknown[], deviceName: string, warnings: string[]):
       warnings.push(words().forwardNotValid(deviceName, index + 1));
       return;
     }
-    const forward: PortForward = { id: `forward-${forwards.length + 1}`, service, port, to };
-    if (data.vlan !== undefined && data.vlan !== null) {
-      if (isVlanId(data.vlan)) forward.vlan = data.vlan;
-      else warnings.push(words().forwardVlanNotValid(deviceName, index + 1, String(data.vlan)));
+    // A VLAN that is not one leaves the whole forward out, as the project file
+    // does: without its VLAN it would publish the address of the port itself
+    if (data.vlan !== undefined && data.vlan !== null && !isVlanId(data.vlan)) {
+      warnings.push(words().forwardVlanNotValid(deviceName, index + 1, String(data.vlan)));
+      return;
     }
+    const forward: PortForward = { id: `forward-${forwards.length + 1}`, service, port, to };
+    if (isVlanId(data.vlan)) forward.vlan = data.vlan;
     if (data.enabled === false) forward.enabled = false;
     if (typeof data.description === 'string') forward.description = data.description;
     forwards.push(forward);

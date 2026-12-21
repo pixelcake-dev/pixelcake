@@ -234,6 +234,17 @@ describe('sub-interfaces through YAML', () => {
     expect(devices.find(d => d.label === 'R-1')?.portForwards).toEqual([{ ...FORWARD, id: 'forward-1' }]);
   });
 
+  it('a description on two lines, of a sub-interface or of a port, comes back as it was', () => {
+    const subs: SubInterface[] = [{ vlan: 10, ip: '192.168.10.1', subnet: MASK, description: 'staff\nfloor 2' }];
+    const ports = [port(1, { ip: '192.168.1.1', subnet: MASK, description: 'to SW-1\r\nrack A', subinterfaces: subs })];
+    const { yaml, devices, warnings } = roundTrip([router({ ports })]);
+    expect(warnings).toEqual([]);
+    expect(yaml).toContain('description: "staff\\nfloor 2"');
+    const [back] = portsOf(devices, 'R-1') ?? [];
+    expect(back?.description).toBe('to SW-1\nrack A');
+    expect(back?.subinterfaces?.[0].description).toBe('staff\nfloor 2');
+  });
+
   it('a port without them is written and read as before', () => {
     const { yaml, devices } = roundTrip([router({ ports: [port(1, { ip: '10.0.0.1', subnet: MASK })] })]);
     expect(yaml).not.toContain('subinterfaces');
@@ -324,7 +335,7 @@ describe('sub-interfaces through YAML', () => {
     expect(roundTrip([edge]).warnings).toEqual([]);
   });
 
-  it('a forward whose VLAN is out of range keeps the forward and leaves the VLAN out', () => {
+  it('a forward whose VLAN is out of range is left out whole, as the project file does', () => {
     const text = [
       'pixelcake:',
       '  devices:',
@@ -338,8 +349,10 @@ describe('sub-interfaces through YAML', () => {
       '  connections: []',
     ].join('\n');
     const result = parseYamlTopology(text);
-    expect(result.devices[0].portForwards).toEqual([{ id: 'forward-1', service: 'web', port: 1, to: '10.0.0.5' }]);
+    // (without its VLAN it would publish the address of port 1 itself)
+    expect(result.devices[0].portForwards ?? []).toEqual([]);
     expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toMatch(/9000/);
   });
 
   it('the cards and cables of the drawing are not touched', () => {

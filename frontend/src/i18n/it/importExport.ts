@@ -97,7 +97,7 @@ export const importExport = {
     subinterfacesIgnored: (deviceName: string) =>
       `${deviceName}: le sottointerfacce funzionano solo su un router o un firewall; restano nel disegno ma sono ignorate`,
     forwardVlanNotValid: (deviceName: string, number: number, value: string) =>
-      `${deviceName}: inoltro di porta ${number}: VLAN "${value}" fuori intervallo (1–4094), non importata`,
+      `${deviceName}: inoltro di porta ${number}: VLAN "${value}" fuori intervallo (1–4094), inoltro non importato`,
     deviceVlanOutOfRange: (deviceName: string, values: string) =>
       `${deviceName}: VLAN ${values} fuori intervallo (1–4094), non importata`,
     connectionVlanOutOfRange: (number: number, values: string) =>
