@@ -2772,6 +2772,9 @@ function runForwardAdd(
   const sub = subInterfaceId(command.iface);
   const iface = sub ? undefined : findInterface(device, command.iface);
   if (sub) {
+    // (one that cannot be made is not suggested: why not is said instead)
+    const refused = subinterfaceRefusal(device, sub);
+    if (refused) return refused;
     if (!subInterfaceAt(device, sub.portId, sub.vlan)) {
       return [err(`${device.label} has no interface ${command.iface}`), muted(`  make it first: add interface ${command.iface} on ${device.label}`)];
     }

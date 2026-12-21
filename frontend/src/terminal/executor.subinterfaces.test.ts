@@ -351,6 +351,19 @@ describe('add forward from a sub-interface', () => {
     ]);
   });
 
+  it('suggests no sub-interface that could not be made', () => {
+    expect(say('add forward web from interface 9.30 to Server-1 on R-1')).toEqual([
+      'R-1 has no port 9 (it has: ports 1-4): a sub-interface is a VLAN on a port',
+    ]);
+    expect(say('add forward web from interface 1.0 to Server-1 on R-1')).toEqual([
+      'VLAN id must be a number from 1 to 4094, got "0"',
+    ]);
+    expect(say('add forward web from interface 1.4095 to Server-1 on R-1')).toEqual([
+      'VLAN id must be a number from 1 to 4094, got "4095"',
+    ]);
+    expect(device('R-1').portForwards ?? []).toEqual([]);
+  });
+
   it('keeps a plain port forward as it was', () => {
     expect(say('add forward web from interface 2 to Server-1 on R-1')[0]).toBe(
       'R-1: forward 1 added — forward web from interface 2 to 192.168.30.10'
