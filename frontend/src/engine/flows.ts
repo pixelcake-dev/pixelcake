@@ -23,6 +23,10 @@
  * A reply carries the devices its request went through: a firewall lets it
  * pass as a reply only when it saw the request (see ./firewall).
  *
+ * A leg that a router drops, and says so, brings back the ICMP error to the
+ * sender of that leg (`icmp`, see ./icmp): the flow itself, its legs and its
+ * animation stay what they are.
+ *
  * Pure and deterministic: no React, no Zustand, no side effects.
  */
 
@@ -51,6 +55,8 @@ import type { Network } from './addressing';
 import { withLeases } from './dhcp';
 import { broadcastReach } from './l2';
 import { withOwnMemo } from './memo';
+import { addressesMeet } from './conflicts';
+import { icmpMessage } from './icmp';
 
 /** One evaluated segment of a flow (e.g. the SMTP submit leg of an email) */
 export interface FlowLeg {
@@ -349,6 +355,8 @@ function evaluateLegs(plans: LegPlan[], topo: Topology, planNotes: string[]): Fl
     }
 
     if (trace.verdict !== 'success') {
+      // (the router that dropped it may say so to the sender of the leg)
+      const icmp = icmpMessage(trace, legs.length - 1, plan.fromId, topo);
       return {
         verdict: trace.verdict,
         legs,
@@ -356,6 +364,7 @@ function evaluateLegs(plans: LegPlan[], topo: Topology, planNotes: string[]): Fl
         animationLinks,
         failureReason: `${plan.purpose}: ${trace.failureReason ?? 'failed'}`,
         notes,
+        ...(icmp ? { icmp } : {}),
       };
     }
   }
@@ -529,7 +538,8 @@ function planEmail(
  * The device that answers a request aimed at `targetIp`. An address a device
  * publishes for the service belongs to that device, and what arrives for it
  * is sent on: the flow is planned to, and answered from, the device the port
- * forward names. The note says so.
+ * forward names (one the forwarding device meets over that address, when two
+ * sites use it: see addressesMeet). The note says so.
  */
 function answering(
   targetId: string,
@@ -540,9 +550,12 @@ function answering(
   if (targetIp === undefined) return { targetId, notes: [] };
   const owner = topo.devices.find(d => ownedAddresses(d).includes(targetIp));
   const match = owner ? matchForward(owner, service, targetIp) : undefined;
-  const inside = match
-    ? topo.devices.find(d => ownedAddresses(d).includes(match.forward.to))
-    : undefined;
+  const insides = match ? topo.devices.filter(d => ownedAddresses(d).includes(match.forward.to)) : [];
+  const meet = insides.length > 1 ? addressesMeet(topo) : undefined;
+  const inside =
+    owner && match && meet
+      ? (insides.find(d => meet(owner.id, d.id, match.forward.to)) ?? insides[0])
+      : insides[0];
   if (!owner || !match || !inside || inside.id === owner.id) return { targetId, notes: [] };
   return {
     targetId: inside.id,

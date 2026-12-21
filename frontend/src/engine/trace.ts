@@ -51,6 +51,17 @@
  * there with the reason, and so does a port forward that sends a packet on
  * to one.
  *
+ * A router or a firewall in transit that drops the packet because it cannot
+ * forward it says so to the sender with an ICMP error (`icmpFrom`, see
+ * ./icmp for its way back): "network unreachable" when it has no route, or
+ * its only route leaves by an interface that is down; "host unreachable"
+ * when nobody takes the packet on the network it sent it to; "time
+ * exceeded" in a routing loop, by the router where the time to live of the
+ * packet (64 as it is sent; one less at every router that forwards it) runs
+ * out. A drop by a firewall rule, by the Internet for a private address, or
+ * in a broadcast storm is reported to nobody, and nor is a drop at the
+ * sender.
+ *
  * Verdicts: 'error' (an endpoint does not exist, has no usable address, or
  * its address is in conflict),
  * 'unreachable' (no cables join the two devices), 'blocked' (dropped on the
@@ -63,7 +74,7 @@
 
 import type { NetworkDevice, ServiceName } from '@/types';
 import { isValidIP } from '@/utils/ipHelpers';
-import type { Topology, TraceResult, HopResult } from './types';
+import type { IcmpKind, IcmpOrigin, Topology, TraceResult, HopResult } from './types';
 import { devicesById, forwardingRole, isInternetLike, isPublicInternet } from './topology';
 import { interfacePhrase } from './interfaces';
 import type { DeviceInterface } from './interfaces';
@@ -86,10 +97,13 @@ import type { NatTranslation } from './nat';
 import { CONVERGENCE } from './stp';
 import { noLeaseReason, withLeases } from './dhcp';
 import { withOwnMemo } from './memo';
-import { conflictAt } from './conflicts';
+import { addressesMeet, conflictAt } from './conflicts';
 
 /** A packet that crosses more layer 3 devices than this is in a loop */
 const MAX_ROUTED_HOPS = 64;
+
+/** The time to live a packet is sent with */
+const SENT_TTL = 64;
 
 /** Options for one trace */
 export interface TraceOptions {
@@ -124,6 +138,63 @@ export interface TraceOptions {
    * `translations` of the request). They translate the reply back.
    */
   natState?: NatTranslation[];
+  /**
+   * The packet is an ICMP error itself: nobody sends an error about it
+   * (`icmpFrom` stays unset)
+   */
+  icmpError?: boolean;
+  /**
+   * The time to live of a probe of traceroute (see ./traceroute). Every router
+   * that forwards it takes one off (see lowersTtl); the one where it runs out
+   * drops it and answers with "time exceeded". A router that cannot forward
+   * it answers with its own error instead. A probe is not stopped where it
+   * comes back to a router: its time to live ends it. Undefined: an ordinary
+   * packet, sent with 64, whose loop is stopped where it comes back.
+   */
+  ttl?: number;
+}
+
+/** A device the packet was handed to at layer 3, and the interface it came in by */
+interface Visit {
+  device: NetworkDevice;
+  arrival?: DeviceInterface;
+}
+
+/**
+ * True when the device takes one off the time to live of a packet it
+ * forwards: a router or a firewall that routes, one with interface
+ * addresses. A switch, an access point, a router without interface
+ * addresses and an Internet or Cloud symbol do not.
+ */
+export function lowersTtl(device: NetworkDevice): boolean {
+  return forwardingRole(device) === 'router' && !isInternetLike(device) && hasInterfaceAddresses(device);
+}
+
+/**
+ * Who sends an ICMP error from a device the packet was handed to: from the
+ * address of the interface it came in by, else from the primary address of
+ * the device. Undefined when the device has no address to send it from.
+ */
+function icmpOrigin(kind: IcmpKind, visit: Visit): IcmpOrigin | undefined {
+  const { device, arrival } = visit;
+  const address = arrival && isValidIP(arrival.ip) ? arrival.ip : primaryAddress(device);
+  return isValidIP(address) ? { kind, deviceId: device.id, address } : undefined;
+}
+
+/**
+ * Where the time to live of a packet in a routing loop runs out: it is
+ * handed to `handed` in order (the devices after the sender, the one it
+ * comes back to last), then round `cycle` for ever, and every device that
+ * lowers it takes one off `ttl`. Worked out, not walked. Undefined when
+ * nothing in the loop lowers it.
+ */
+function ttlRunsOut(handed: Visit[], cycle: Visit[], ttl: number): Visit | undefined {
+  let left = ttl;
+  for (const visit of handed) {
+    if (lowersTtl(visit.device) && --left === 0) return visit;
+  }
+  const lowering = cycle.filter(visit => lowersTtl(visit.device));
+  return lowering.length > 0 ? lowering[(left - 1) % lowering.length] : undefined;
 }
 
 /** What a device decides to do with a packet */
@@ -408,17 +479,24 @@ function follow(sourceId: string, targetId: string, drawing: Topology, options: 
     ...(translations.length > 0 ? { translations } : {}),
   });
 
-  /** The device that has an address, `target` first when it is one of its own */
-  const ownerOf = (ip: string): NetworkDevice | undefined =>
-    ownedAddresses(target).includes(ip)
-      ? target
-      : topo.devices.find(device => ownedAddresses(device).includes(ip));
+  /**
+   * The device that has an address, `target` first when it is one of its
+   * own; else one that `from` meets over it (two sites may use the same
+   * private address: see addressesMeet), else the first drawn
+   */
+  const ownerOf = (ip: string, from: NetworkDevice): NetworkDevice | undefined => {
+    if (ownedAddresses(target).includes(ip)) return target;
+    const owners = topo.devices.filter(device => ownedAddresses(device).includes(ip));
+    if (owners.length < 2) return owners[0];
+    const meet = addressesMeet(topo);
+    return owners.find(owner => meet(from.id, owner.id, ip)) ?? owners[0];
+  };
   /**
    * The device the packet is addressed to at this point of the way. It is
    * `target` unless the packet is aimed at an address of a NAT device that
    * stands for it (a published address, or the address a flow went out with).
    */
-  let addressee = ownerOf(targetIp) ?? target;
+  let addressee = ownerOf(targetIp, source) ?? target;
 
   /**
    * What a device does with a packet addressed to itself when it stands for
@@ -457,6 +535,10 @@ function follow(sourceId: string, targetId: string, drawing: Topology, options: 
   /** Id of the cable `current` was reached by */
   let arrivalLink: string | undefined;
   const crossed = new Set<string>();
+  /** The devices the packet was handed to, step by step: the sender first */
+  const visits: Visit[] = [];
+  /** What is left of the time to live of a probe (see TraceOptions.ttl) */
+  let ttlLeft = options.ttl;
 
   /** The packet is dropped at `device`, reached by the cable `via` */
   const blocked = (
@@ -474,6 +556,21 @@ function follow(sourceId: string, targetId: string, drawing: Topology, options: 
       ...addresses(),
       ...(unroutable ? { unroutable } : {}),
     };
+  };
+  /**
+   * `result`, with the ICMP error that the router `visit` sends about the
+   * packet: never about an error, and never by the sender itself
+   */
+  const reported = (
+    result: TraceResult,
+    kind: IcmpKind,
+    visit: Visit = { device: current, arrival }
+  ): TraceResult => {
+    if (options.icmpError || visit.device.id === sourceId || forwardingRole(visit.device) !== 'router') {
+      return result;
+    }
+    const origin = icmpOrigin(kind, visit);
+    return origin ? { ...result, icmpFrom: origin } : result;
   };
   /** Record what an L2 step went through; returns the failure, if any */
   const record = (
@@ -506,7 +603,7 @@ function follow(sourceId: string, targetId: string, drawing: Topology, options: 
       // The packet is for this device, unless the device stands for another
       // (a device does not translate what it sends itself)
       const onward = step > 0 ? standsFor(current) : undefined;
-      const next = onward ? ownerOf(onward.to) : undefined;
+      const next = onward ? ownerOf(onward.to, current) : undefined;
       if (!onward || next?.id === current.id) {
         hops.push(makeHop(current, 'delivered', undefined, arrivalLink));
         return { verdict: 'success', hops, notes, ...addresses() };
@@ -524,10 +621,24 @@ function follow(sourceId: string, targetId: string, drawing: Topology, options: 
       targetIp = onward.to;
       addressee = next;
     }
-    if (crossed.has(current.id) || step === MAX_ROUTED_HOPS) {
-      return blocked(current, `routing loop: the packet comes back to ${current.label}`);
+    // (a probe is not stopped where it comes back: its time to live ends it)
+    const comesBack = options.ttl === undefined && crossed.has(current.id);
+    if (comesBack || step === MAX_ROUTED_HOPS) {
+      const looped = blocked(current, `routing loop: the packet comes back to ${current.label}`);
+      if (options.ttl !== undefined) return looped;
+      // Its time to live runs out somewhere in the loop, at the router that
+      // says so to the sender
+      const closing: Visit = { device: current, arrival };
+      const back = visits.findIndex(visit => visit.device.id === closing.device.id);
+      const runsOut = ttlRunsOut(
+        [...visits.slice(1), closing],
+        back < 0 ? [] : [...visits.slice(back + 1), closing],
+        SENT_TTL
+      );
+      return runsOut ? reported(looped, 'time-exceeded', runsOut) : looped;
     }
     crossed.add(current.id);
+    visits.push({ device: current, arrival });
 
     // The Internet carries no private address out, as it carries none in
     // (see ./l2): a packet that leaves it for one is refused with the reason
@@ -545,7 +656,7 @@ function follow(sourceId: string, targetId: string, drawing: Topology, options: 
 
     const isSource = step === 0;
     const decision = decide(current, targetIp, topo);
-    if (decision.kind === 'blocked') return blocked(current, decision.reason);
+    if (decision.kind === 'blocked') return reported(blocked(current, decision.reason), 'net-unreachable');
     if (decision.kind !== 'assumed') addNotes(decision.detours);
 
     if (isSource && options.sourceIp === undefined && decision.kind !== 'assumed') {
@@ -644,8 +755,22 @@ function follow(sourceId: string, targetId: string, drawing: Topology, options: 
       });
     }
 
+    // A probe whose time to live runs out here goes no further, if the
+    // router got it across (or on its way to a drop that tells nobody)
+    const across = result.ok || result.silent !== undefined;
+    if (ttlLeft !== undefined && across && !isSource && lowersTtl(current) && --ttlLeft === 0) {
+      return reported(blocked(current, `time to live exceeded in transit at ${current.label}`), 'time-exceeded');
+    }
     const failed = record(current, hopNotes, result);
-    if (failed) return failed;
+    if (failed) {
+      // A router that cannot get the packet across says so, unless what
+      // stopped it on the way tells nobody (see L2Failure.silent). Its own
+      // way out being down is a route it no longer has
+      if (result.ok || result.silent || decision.kind === 'assumed') return failed;
+      const exit = decision.out.iface;
+      const down = exit !== undefined && deadInterfaces(current, topo).has(exit.key);
+      return reported(failed, down ? 'net-unreachable' : 'host-unreachable');
+    }
     if (!result.ok) break; // unreachable: record() returns the failure
 
     // Somebody else answers for the destination address before the target does

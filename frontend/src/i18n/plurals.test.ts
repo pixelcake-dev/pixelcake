@@ -70,6 +70,7 @@ const NEITHER: Record<string, unknown> = {
       'device',
       'deviceName',
       'dns',
+      'end',
       'field',
       'fileName',
       'first',
@@ -178,6 +179,7 @@ const ONLY_WRITTEN_OUT = new Set([
   // «(SW-1, SW-2)»: the names of the switches of a loop
   'inspector.general.stp.storm|devices',
   'inspector.general.stp.stormReaches|devices',
+  'dhcp.unserved.storm|devices',
 ]);
 
 /**

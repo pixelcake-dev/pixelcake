@@ -3,8 +3,9 @@
  * comes from, why a card has none, what is wrong with a pool as typed.
  */
 
-import { describe, it, expect } from 'vitest';
-import type { DhcpPool, NetworkDevice } from '@/types';
+import { afterEach, describe, it, expect } from 'vitest';
+import type { DhcpPool, NetworkDevice, Port } from '@/types';
+import { setLanguage } from '@/i18n';
 import { listInterfaces, poolProblem, resolveDhcp } from '@/engine';
 import type { Topology } from '@/engine';
 import { device, host, link, nic, port, switchWith, topo } from '@/test/networkFixtures';
@@ -176,6 +177,124 @@ describe('why a card has no address', () => {
     );
     // a card nobody has anything to say about
     expect(cardLeaseText(dhcp, 'c', 'nic-1')).toEqual({ leased: false, text: 'Nessun indirizzo' });
+  });
+});
+
+describe('a request that spanning tree or a storm keeps off the server', () => {
+  afterEach(() => setLanguage('it'));
+
+  type Ports = Record<number, Partial<Port>>;
+  /** A switch with six ports, `settings` on some of them; `sw1` is called SW-1 */
+  const sw = (id: string, settings: Ports = {}, overrides: Partial<NetworkDevice> = {}) =>
+    switchWith(
+      id,
+      Array.from({ length: 6 }, (_, i) => port(i + 1, settings[i + 1])),
+      { label: id.toUpperCase().replace(/(\d)/, '-$1'), ...overrides }
+    );
+  const server = device({
+    id: 'srv',
+    label: 'Srv',
+    type: 'Server',
+    nics: [nic({ ip: '10.0.0.2', dhcpServer: { start: '10.0.0.100', end: '10.0.0.110' } })],
+  });
+  const wire = (a: string, portA: number, b: string, portB: number, id: string) =>
+    link(a, b, { id, sourcePort: portA, targetPort: portB });
+  const trunk = (...vlans: number[]): Partial<Port> => ({ portType: 'trunk', vlan: vlans });
+  const access = (vlan: number): Partial<Port> => ({ portType: 'access', vlan });
+
+  /** A ─ SW-1 ══ SW-2 ─ Srv, spanning tree off on both */
+  const storm = (one: Ports = {}, two: Ports = {}) =>
+    topo(
+      [client('a'), server, sw('sw1', one, { stp: { enabled: false } }), sw('sw2', two, { stp: { enabled: false } })],
+      [
+        link('a', 'sw1', { sourceNic: 'nic-1', targetPort: 5 }),
+        link('srv', 'sw2', { sourceNic: 'nic-1', targetPort: 5 }),
+        wire('sw1', 1, 'sw2', 1, 'x'),
+        wire('sw1', 2, 'sw2', 2, 'y'),
+      ]
+    );
+
+  /**
+   *            SW-1 (root)
+   *         x ╱    ╲ y: VLAN 10 only
+   *   A ─ SW-2 ── SW-3 ─ Srv          A and Srv in VLAN 20
+   *             z ✕ port 2 of SW-3 is blocked
+   */
+  const cutOff = () =>
+    topo(
+      [
+        client('a'),
+        server,
+        sw('sw1', { 1: trunk(10, 20), 2: trunk(10) }),
+        sw('sw2', { 1: trunk(10, 20), 2: trunk(10, 20), 5: access(20) }),
+        sw('sw3', { 1: trunk(10), 2: trunk(10, 20), 5: access(20) }),
+      ],
+      [
+        link('a', 'sw2', { sourceNic: 'nic-1', targetPort: 5 }),
+        link('srv', 'sw3', { sourceNic: 'nic-1', targetPort: 5 }),
+        wire('sw1', 1, 'sw2', 1, 'x'),
+        wire('sw1', 2, 'sw3', 1, 'y'),
+        wire('sw2', 2, 'sw3', 2, 'z'),
+      ]
+    );
+
+  it('names the storm, and the VLANs it takes down', () => {
+    expect(whyNot(storm(), 'a')).toBe(
+      'una tempesta di broadcast su SW-1, SW-2 (un anello senza spanning tree) tiene la sua richiesta ' +
+        'lontana dal server DHCP'
+    );
+    const inVlan = storm({ 1: trunk(10), 2: trunk(10), 5: access(10) }, { 1: trunk(10), 2: trunk(10), 5: access(10) });
+    expect(whyNot(inVlan, 'a')).toBe(
+      'una tempesta di broadcast nella VLAN 10 su SW-1, SW-2 (un anello senza spanning tree) tiene la sua ' +
+        'richiesta lontana dal server DHCP'
+    );
+    setLanguage('en');
+    expect(whyNot(inVlan, 'a')).toBe(
+      'a broadcast storm in VLAN 10 on SW-1, SW-2 (a loop without spanning tree) keeps its request from the DHCP server'
+    );
+  });
+
+  it('names the port that spanning tree blocks, and the VLAN it cuts off', () => {
+    expect(whyNot(cutOff(), 'a')).toBe(
+      "la VLAN 20 non arriva al server DHCP: la porta 2 di SW-3, sull'unica strada, è bloccata dallo spanning tree"
+    );
+    setLanguage('en');
+    expect(whyNot(cutOff(), 'a')).toBe(
+      'VLAN 20 does not get to the DHCP server: port 2 of SW-3, on the only way there, is blocked by spanning tree'
+    );
+  });
+
+  it('names the end of a cable attached to no port by the device at the other end', () => {
+    const t = cutOff();
+    delete t.connections[4].targetPort;
+    expect(whyNot(t, 'a')).toBe(
+      'la VLAN 20 non arriva al server DHCP: la porta di SW-3 verso SW-2, sull\'unica strada, è bloccata ' +
+        'dallo spanning tree'
+    );
+    setLanguage('en');
+    expect(whyNot(t, 'a')).toBe(
+      'VLAN 20 does not get to the DHCP server: the port of SW-3 towards SW-2, on the only way there, is ' +
+        'blocked by spanning tree'
+    );
+  });
+
+  it('has words for a card, for the traffic of any VLAN, and when nothing is said of what holds it back', () => {
+    const dhcp = resolveDhcp(lab());
+    const card = { deviceId: 'b', nicId: 'nic-1', reason: '', cause: 'held-back' as const };
+    const eth0 = listInterfaces(client('b'))[0];
+    expect(
+      unservedText({ ...card, heldBack: { by: 'spanning-tree', device: 'B', iface: eth0 } }, dhcp)
+    ).toBe("la sua richiesta non arriva al server DHCP: la scheda eth0 di B, sull'unica strada, è bloccata dallo spanning tree");
+    expect(unservedText(card, dhcp)).toBe(
+      'lo spanning tree o una tempesta di broadcast tengono la sua richiesta lontana dal server DHCP'
+    );
+    setLanguage('en');
+    expect(
+      unservedText({ ...card, heldBack: { by: 'spanning-tree', device: 'B', iface: eth0 } }, dhcp)
+    ).toBe('its request does not get to the DHCP server: card eth0 of B, on the only way there, is blocked by spanning tree');
+    expect(unservedText({ ...card, heldBack: { by: 'storm', devices: ['SW-1', 'SW-2'], vlans: [10, 20] } }, dhcp)).toBe(
+      'a broadcast storm in VLANs 10, 20 on SW-1, SW-2 (a loop without spanning tree) keeps its request from the DHCP server'
+    );
   });
 });
 

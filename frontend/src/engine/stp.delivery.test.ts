@@ -431,7 +431,18 @@ describe('a VLAN that spanning tree cuts off', () => {
       nics: [nic({ ip: '10.0.0.3', dhcpServer: { start: '10.0.0.100', end: '10.0.0.110' } })],
     });
     expect(resolveDhcp(drawing).unserved).toEqual([
-      { deviceId: 'pc2', nicId: 'nic-1', cause: 'no-server', reason: REASON },
+      {
+        deviceId: 'pc2',
+        nicId: 'nic-1',
+        cause: 'held-back',
+        reason: REASON,
+        heldBack: {
+          by: 'spanning-tree',
+          device: 'SW-3',
+          iface: expect.objectContaining({ kind: 'port', key: 'port:2' }),
+          vlan: 20,
+        },
+      },
     ]);
     expect(traceRoute('pc2', 'pc1', drawing).failureReason).toBe(`PC-2 has no address: ${REASON}`);
     // the leases are those of the drawing with nothing broken, whatever opens the port
@@ -439,7 +450,18 @@ describe('a VLAN that spanning tree cuts off', () => {
     // with no server anywhere, the words are the old ones
     const none = cutOff();
     none.devices[1] = drawing.devices[1];
-    expect(resolveDhcp(none).unserved[0].reason).toBe('no DHCP server answers on its network');
+    expect(resolveDhcp(none).unserved[0]).toMatchObject({
+      cause: 'no-server',
+      reason: 'no DHCP server answers on its network',
+    });
+    // a blocked end on a cable attached to no port is named by the device at the other end
+    const loose = { ...drawing, connections: drawing.connections.map(c => (c.id === 'c' ? { ...c, targetPort: undefined } : c)) };
+    expect(resolveDhcp(loose).unserved[0].heldBack).toEqual({
+      by: 'spanning-tree',
+      device: 'SW-3',
+      towards: 'SW-2',
+      vlan: 20,
+    });
   });
 
   it('and where it is not cut off, the request gets there over the tree', () => {
@@ -701,7 +723,13 @@ describe('a broadcast storm', () => {
       nics: [nic({ ip: '10.0.0.2', dhcpServer: { start: '10.0.0.100', end: '10.0.0.110' } })],
     });
     expect(resolveDhcp(drawing).unserved).toEqual([
-      { deviceId: 'pc1', nicId: 'nic-1', cause: 'no-server', reason: REASON },
+      {
+        deviceId: 'pc1',
+        nicId: 'nic-1',
+        cause: 'held-back',
+        reason: REASON,
+        heldBack: { by: 'storm', devices: ['SW-1', 'SW-2'] },
+      },
     ]);
     expect(traceRoute('pc1', 'pc2', drawing).failureReason).toBe(`PC-1 has no address: ${REASON}`);
   });

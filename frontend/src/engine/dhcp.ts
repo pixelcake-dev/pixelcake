@@ -57,7 +57,7 @@ import {
 } from './addressing';
 import type { Network } from './addressing';
 import { broadcastHeldBack, broadcastReach } from './l2';
-import type { Listener } from './l2';
+import type { HeldBack, Listener } from './l2';
 import { addressesMeet } from './conflicts';
 import { withOwnMemo } from './memo';
 
@@ -87,8 +87,9 @@ export interface DhcpLease {
  *  - routes:     its device is a router or a firewall
  *  - disabled:   the card is switched off
  *  - no-cable:   nothing is plugged into it
- *  - no-server:  no pool hears it (the reason says so when one would, and
- *                spanning tree or a broadcast storm keeps the request off it)
+ *  - no-server:  no pool hears it
+ *  - held-back:  a pool would hear it, but spanning tree or a broadcast storm
+ *                keeps the request off it (what does: `heldBack`)
  *  - unattached: a server hears it on a cable that is not attached to one of
  *                its interfaces, so which pool answers is not known
  *  - unusable:   the pool that hears it cannot work as written
@@ -99,6 +100,7 @@ export type UnservedCause =
   | 'disabled'
   | 'no-cable'
   | 'no-server'
+  | 'held-back'
   | 'unattached'
   | 'unusable'
   | 'used-up';
@@ -112,6 +114,8 @@ export interface DhcpUnserved {
   reason: string;
   /** The pool the cause is about, when it is about one */
   server?: DhcpServerRef;
+  /** What keeps the request off the pool, when the cause is `held-back` */
+  heldBack?: HeldBack;
 }
 
 /**
@@ -445,7 +449,7 @@ function resolve(drawing: NetworkDevice[], connections: NetworkConnection[]): Dh
           pools.some(pool => isPool(listener, pool))
         );
         if (held !== undefined) {
-          unserved.push({ ...card, cause: 'no-server', reason: held });
+          unserved.push({ ...card, cause: 'held-back', reason: held.reason, heldBack: held.held });
           continue;
         }
         // A server is there, on a cable that says nothing about the interface
