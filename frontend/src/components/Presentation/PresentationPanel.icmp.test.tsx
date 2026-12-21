@@ -178,7 +178,7 @@ function noWayBack() {
 }
 
 describe('PresentationPanel — an error message that never leaves its router', () => {
-  it('ties its step to the router in the flow, so it is not left waiting at the end of the run', () => {
+  it('puts its step at the last stop of the flow, when the error happens, so it is not left waiting', () => {
     noWayBack();
     // the packet goes past R2 and is dropped on SW-1; R2 has no way back for the error
     presentation().toggleConnectionFailure('sw1--pc2');
@@ -189,20 +189,27 @@ describe('PresentationPanel — an error message that never leaves its router', 
     expect(flowAnimation(flow).icmpFrom).toBeNull();
     const steps = answerIcmp(flow, (deviceId) => deviceId)?.steps;
     expect(steps?.map(({ deviceId, animationIndex, status }) => ({ deviceId, animationIndex, status }))).toEqual([
-      { deviceId: 'r2', animationIndex: 2, status: 'blocked' },
+      { deviceId: 'r2', animationIndex: 3, status: 'blocked' },
     ]);
 
     render(<PresentationPanel />);
     act(() => presentation().ask('pc1', 'pc2'));
     expect(simulation().isRunning).toBe(true);
     expect(simulation().path).toEqual(['pc1', 'r1', 'r2', 'sw1']);
-    // the packet has come to its last stop, on SW-1
+    const row = () => within(screen.getByTestId('presentation-icmp')).getByRole('listitem');
+    // the packet goes past R2: the error is not there yet
+    act(() => {
+      simulation().setCurrentHop(1);
+      simulation().setActiveDevice('r2');
+    });
+    expect(row()).toHaveClass('pending');
+    // the packet has come to its last stop, on SW-1: now R2 sends the error, which goes no further
     act(() => {
       simulation().setCurrentHop(2);
       simulation().setActiveDevice('sw1');
     });
-    const row = within(screen.getByTestId('presentation-icmp')).getByRole('listitem');
-    expect(row).toHaveTextContent('R2');
-    expect(row).not.toHaveClass('pending');
+    expect(row()).toHaveTextContent('R2');
+    expect(row()).not.toHaveClass('pending');
+    expect(row()).toHaveClass('current');
   });
 });
