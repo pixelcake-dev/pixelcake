@@ -1603,6 +1603,14 @@ function setAddressing(
         ? { ...without(nic, 'dhcp'), ip: value, subnet: DEFAULT_MASK }
         : { ...nic, [property]: value };
     });
+    // The pool of the card hands out its network: it must still fit it, as
+    // for "interface … ip" (the gateway is no business of the pool)
+    if (property !== 'gateway') {
+      const after: NetworkDevice = { ...device, ...updates };
+      const key = listInterfaces(device).find((iface) => iface.kind === 'nic' && iface.nic.id === primaryNic.id)?.key;
+      const refused = key ? poolRefusal(after, key, primaryNic.name || primaryNic.id) : undefined;
+      if (refused) return refused;
+    }
   }
   useNetworkStore.getState().updateDevice(device.id, updates);
   const lines = [ok(`${device.label}: ${property} set to ${value}`)];

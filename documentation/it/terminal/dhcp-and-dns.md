@@ -95,7 +95,7 @@ Un'interfaccia assegna alla sua rete gli indirizzi di un intervallo (il `pool` d
 
 `interface <id> dhcp pool …` è lo stesso comando con una parola in più. Le due opzioni `gateway` e `dns` si possono scrivere in un ordine o nell'altro. La risposta dà il numero degli indirizzi dell'intervallo, ciò che viene consegnato, chi ha già un indirizzo da quell'intervallo e un avviso quando un altro server risponde sulla stessa rete: risponde il primo del disegno che ha ancora un indirizzo da dare ([chi risponde a chi](../services/dhcp.md#servers)). `pool none` dice chi resta senza indirizzo.
 
-Finché un'interfaccia ha un intervallo, `interface <id> ip` rifiuta un indirizzo in cui l'intervallo non starebbe più, e rifiuta anche `ip none`: prima si cambia l'intervallo, oppure lo si toglie con `pool none`.
+Finché un'interfaccia ha un intervallo, `interface <id> ip` rifiuta un indirizzo in cui l'intervallo non starebbe più, e rifiuta anche `ip none`: prima si cambia l'intervallo, oppure lo si toglie con `pool none`. Lo stesso vale per `set ip of` e `set subnet of` su un server che ha l'intervallo sulla prima scheda.
 
 ```ncl sample=company
 pixelcake> show dhcp Router-Core

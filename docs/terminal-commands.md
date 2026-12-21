@@ -373,7 +373,8 @@ worked out from the drawing**, the same way every time.
   address of the port itself on a router or firewall, else none (and the
   clients then talk inside their network only). While it has a pool, the
   interface keeps an address the pool fits: `ip` with one it no longer fits,
-  and `ip none`, are refused until the pool is changed or taken away.
+  and `ip none`, are refused until the pool is changed or taken away; so are
+  `set ip` and `set subnet` on a server whose first card has the pool.
 - **Who answers whom.** A card is served by a pool whose interface is on the
   same network: reached across switches and access points, VLAN by VLAN,
   through ports and cables that are up. A router does not pass the request on

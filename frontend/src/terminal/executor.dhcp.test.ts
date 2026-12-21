@@ -216,6 +216,28 @@ describe('interface … pool', () => {
     expect(firstPoolProblem(device('Web-01'))).toBeUndefined();
   });
 
+  it('"set ip of" and "set subnet of" keep the address of a card its pool is in, too', () => {
+    run('interface eth0 pool 192.168.20.50 to 192.168.20.59 on Web-01');
+    const hint = '  change the pool first, or take it away: interface eth0 pool none on Web-01';
+    expect(output('set ip of Web-01 to 192.168.60.10')).toEqual([
+      '192.168.20.50 is outside 192.168.60.0/24, the network of eth0 on Web-01',
+      hint,
+    ]);
+    expect(output('set subnet of Web-01 to /28')).toEqual([
+      '192.168.20.50 is outside 192.168.20.0/28, the network of eth0 on Web-01',
+      hint,
+    ]);
+    expect(card('Web-01')).toMatchObject({ ip: '192.168.20.10', subnet: '255.255.255.0' });
+    expect(device('Web-01')).toMatchObject({ ip: '192.168.20.10', subnet: '255.255.255.0' });
+    expect(firstPoolProblem(device('Web-01'))).toBeUndefined();
+    // an address the pool still fits is taken; the gateway is not the pool's business
+    expect(output('set ip of Web-01 to 192.168.20.11')).toEqual(['Web-01: ip set to 192.168.20.11']);
+    expect(output('set gateway of Web-01 to 192.168.20.254')).toEqual(['Web-01: gateway set to 192.168.20.254']);
+    // with no pool, any
+    run('interface eth0 pool none on Web-01');
+    expect(output('set ip of Web-01 to 192.168.60.10')).toEqual(['Web-01: ip set to 192.168.60.10']);
+  });
+
   it('"pool none" names nobody when nobody had an address from it', () => {
     run(OFFICE_POOL);
     expect(output('interface 1 pool none on Router-1')).toEqual(['port 1 on Router-1 no longer hands out addresses']);
