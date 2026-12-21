@@ -81,6 +81,12 @@ export interface TraceResult {
    * Internet refusing a private address, a storm, a drop before any router).
    */
   icmpFrom?: IcmpOrigin;
+  /**
+   * Set on a probe of traceroute dropped because its time to live ran out
+   * (see TraceOptions.ttl in ./trace): the drop is the probe's own, the
+   * packet itself would have gone on
+   */
+  ttlExpired?: boolean;
 }
 
 /**

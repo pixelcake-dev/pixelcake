@@ -146,10 +146,12 @@ export interface TraceOptions {
   /**
    * The time to live of a probe of traceroute (see ./traceroute). Every router
    * that forwards it takes one off (see lowersTtl); the one where it runs out
-   * drops it and answers with "time exceeded". A router that cannot forward
-   * it answers with its own error instead. A probe is not stopped where it
-   * comes back to a router: its time to live ends it. Undefined: an ordinary
-   * packet, sent with 64, whose loop is stopped where it comes back.
+   * drops it and answers with "time exceeded" (`ttlExpired` is set), the
+   * router that sent it included, when the probe comes back to it round a
+   * loop. A router that cannot forward it answers with its own error
+   * instead. A probe is not stopped where it comes back to a router: its time
+   * to live ends it. Undefined: an ordinary packet, sent with 64, whose loop
+   * is stopped where it comes back.
    */
   ttl?: number;
 }
@@ -762,7 +764,15 @@ function follow(sourceId: string, targetId: string, drawing: Topology, options: 
     // router got it across (or on its way to a drop that tells nobody)
     const across = result.ok || result.silent !== undefined;
     if (ttlLeft !== undefined && across && !isSource && lowersTtl(current) && --ttlLeft === 0) {
-      return reported(blocked(current, `time to live exceeded in transit at ${current.label}`), 'time-exceeded');
+      const expired: TraceResult = {
+        ...blocked(current, `time to live exceeded in transit at ${current.label}`),
+        ttlExpired: true,
+      };
+      if (current.id !== sourceId) return reported(expired, 'time-exceeded');
+      // (a probe that came back round a loop to the router that sent it runs
+      // out there: the router answers itself, from the interface it came back by)
+      const origin = options.icmpError ? undefined : icmpOrigin('time-exceeded', { device: current, arrival });
+      return origin ? { ...expired, icmpFrom: origin } : expired;
     }
     const failed = record(current, hopNotes, result);
     if (failed) {

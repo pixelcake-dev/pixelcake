@@ -263,6 +263,20 @@ describe('traceroute in a routing loop', () => {
     expect(result.animationPath).toEqual(['pc1', 'r1', 'r2', 'r1', 'r2']);
   });
 
+  it('from a router of the loop: its own probe runs out on it, and it answers from where the probe came back', () => {
+    const fromR1 = traceroute(loop(true), 'r1', 'pc3');
+    expect(listed(fromR1.hops)).toEqual(['1 r2 10.0.0.2', '2 r1 10.0.0.1', '3 r2 10.0.0.2', '4 r1 10.0.0.1']);
+    expect(fromR1.loop).toBe(true);
+    expect(fromR1.verdict).toBe('blocked');
+    expect(fromR1.stopReason).toBe('routing loop: the packet comes back to R1');
+    expect(fromR1.hops.every(hop => hop.ms !== undefined)).toBe(true);
+
+    const fromR2 = traceroute(loop(true), 'r2', 'pc3');
+    expect(listed(fromR2.hops)).toEqual(['1 r1 10.0.0.1', '2 r2 10.0.0.2', '3 r1 10.0.0.1', '4 r2 10.0.0.2']);
+    expect(fromR2.loop).toBe(true);
+    expect(fromR2.stopReason).toBe('routing loop: the packet comes back to R2');
+  });
+
   it('a router of the loop whose answer is lost still counts', () => {
     const result = traceroute(loop(false), 'pc1', 'pc3');
     expect(listed(result.hops)).toEqual(['1 r1 192.168.10.1', '2 *', '3 r1 10.0.0.1', '4 *']);

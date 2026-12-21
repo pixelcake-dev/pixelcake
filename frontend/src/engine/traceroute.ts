@@ -192,13 +192,15 @@ function probe(
     if (hops.length >= TRACEROUTE_MAX_HOPS) break;
 
     const origin = sent.icmpFrom;
-    if (origin?.kind === 'time-exceeded') {
-      // Its time to live ran out at a router
+    if (sent.ttlExpired) {
+      // Its time to live ran out at a router (the router that sent it, when
+      // it came back to it round a loop)
       add(answer(sent));
-      const seen = (times.get(origin.deviceId) ?? 0) + 1;
-      times.set(origin.deviceId, seen);
-      routers.push(origin.deviceId);
-      if (seen === 2 && loopStart === undefined) loopStart = routers.indexOf(origin.deviceId);
+      const at = last.deviceId;
+      const seen = (times.get(at) ?? 0) + 1;
+      times.set(at, seen);
+      routers.push(at);
+      if (seen === 2 && loopStart === undefined) loopStart = routers.indexOf(at);
       if (loopStart !== undefined && routers.slice(loopStart).every(id => (times.get(id) ?? 0) >= 2)) break;
       continue;
     }
