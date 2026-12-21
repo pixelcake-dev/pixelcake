@@ -708,6 +708,63 @@ describe('port forward: coming in', () => {
     expect(exchange.legs[0].trace.targetIp).toBe('203.0.113.2');
     expect(exchange.notes[0]).toBe('request: GW is reached from outside at 203.0.113.2, its public address');
   });
+
+  /**
+   * Two sites with the same private network and a server at 192.168.1.10 in
+   * each, Srv-A drawn first; R-B publishes its own:
+   *
+   *   Srv-A ── R-A ── Internet ── R-B ── Srv-B
+   *                      │
+   *                     Ext 198.51.100.50
+   */
+  const twoSites = (): Topology => {
+    const router = (id: string, wan: string, forwards: PortForward[] = []) =>
+      device({
+        id,
+        label: id.toUpperCase(),
+        type: 'Router',
+        ports: [port(1, { ip: '192.168.1.1', subnet: MASK }), port(2, { ip: wan, subnet: MASK, nat: true })],
+        portForwards: forwards,
+      });
+    const server = (id: string, label: string) =>
+      host(id, '192.168.1.10', '192.168.1.1', { label, type: 'Server', templateId: 'tpl-webserver' });
+    return topo(
+      [
+        server('srv-a', 'Srv-A'),
+        router('r-a', '203.0.113.2'),
+        device({
+          id: 'inet',
+          label: 'Internet',
+          type: 'Cloud',
+          templateId: 'tpl-cloud',
+          nics: [nic(), nic({ id: 'nic-2', name: 'eth1' }), nic({ id: 'nic-3', name: 'eth2' })],
+        }),
+        router('r-b', '198.51.100.2', [forward('web', 2, '192.168.1.10')]),
+        server('srv-b', 'Srv-B'),
+        host('ext', '198.51.100.50', '198.51.100.2', { label: 'Ext' }),
+      ],
+      [
+        link('srv-a', 'r-a', { sourceNic: 'nic-1', targetPort: 1 }),
+        link('r-a', 'inet', { sourcePort: 2, targetNic: 'nic-1' }),
+        link('inet', 'r-b', { sourceNic: 'nic-2', targetPort: 2 }),
+        link('r-b', 'srv-b', { sourcePort: 1, targetNic: 'nic-1' }),
+        link('inet', 'ext', { sourceNic: 'nic-3', targetNic: 'nic-1' }),
+      ]
+    );
+  };
+
+  it('to an address two sites use goes to the device of the site that forwards, whichever is drawn first', () => {
+    const t = twoSites();
+    const trace = traceRoute('ext', 'r-b', t, { service: 'web', targetIp: '198.51.100.2' });
+    expect(trace.verdict).toBe('success');
+    expect(trace.reachedIp).toBe('192.168.1.10');
+    expect(trace.hops.map(hop => hop.label)).toEqual(['Ext', 'Internet', 'R-B', 'Srv-B']);
+
+    const exchange = planAndEvaluateFlow('web', 'ext', 'r-b', t, { targetIp: '198.51.100.2' });
+    expect(exchange.verdict).toBe('success');
+    expect(exchange.legs[0].trace.hops.at(-1)?.label).toBe('Srv-B');
+    expect(exchange.notes[0]).toBe('198.51.100.2 is R-B, which forwards web to Srv-B (port forward 1)');
+  });
 });
 
 describe('port forward and the firewall of the same device', () => {

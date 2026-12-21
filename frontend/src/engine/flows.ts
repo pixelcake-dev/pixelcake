@@ -55,6 +55,7 @@ import type { Network } from './addressing';
 import { withLeases } from './dhcp';
 import { broadcastReach } from './l2';
 import { withOwnMemo } from './memo';
+import { addressesMeet } from './conflicts';
 import { icmpMessage } from './icmp';
 
 /** One evaluated segment of a flow (e.g. the SMTP submit leg of an email) */
@@ -537,7 +538,8 @@ function planEmail(
  * The device that answers a request aimed at `targetIp`. An address a device
  * publishes for the service belongs to that device, and what arrives for it
  * is sent on: the flow is planned to, and answered from, the device the port
- * forward names. The note says so.
+ * forward names (one the forwarding device meets over that address, when two
+ * sites use it: see addressesMeet). The note says so.
  */
 function answering(
   targetId: string,
@@ -548,9 +550,12 @@ function answering(
   if (targetIp === undefined) return { targetId, notes: [] };
   const owner = topo.devices.find(d => ownedAddresses(d).includes(targetIp));
   const match = owner ? matchForward(owner, service, targetIp) : undefined;
-  const inside = match
-    ? topo.devices.find(d => ownedAddresses(d).includes(match.forward.to))
-    : undefined;
+  const insides = match ? topo.devices.filter(d => ownedAddresses(d).includes(match.forward.to)) : [];
+  const meet = insides.length > 1 ? addressesMeet(topo) : undefined;
+  const inside =
+    owner && match && meet
+      ? (insides.find(d => meet(owner.id, d.id, match.forward.to)) ?? insides[0])
+      : insides[0];
   if (!owner || !match || !inside || inside.id === owner.id) return { targetId, notes: [] };
   return {
     targetId: inside.id,

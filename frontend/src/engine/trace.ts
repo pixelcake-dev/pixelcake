@@ -97,7 +97,7 @@ import type { NatTranslation } from './nat';
 import { CONVERGENCE } from './stp';
 import { noLeaseReason, withLeases } from './dhcp';
 import { withOwnMemo } from './memo';
-import { conflictAt } from './conflicts';
+import { addressesMeet, conflictAt } from './conflicts';
 
 /** A packet that crosses more layer 3 devices than this is in a loop */
 const MAX_ROUTED_HOPS = 64;
@@ -479,17 +479,24 @@ function follow(sourceId: string, targetId: string, drawing: Topology, options: 
     ...(translations.length > 0 ? { translations } : {}),
   });
 
-  /** The device that has an address, `target` first when it is one of its own */
-  const ownerOf = (ip: string): NetworkDevice | undefined =>
-    ownedAddresses(target).includes(ip)
-      ? target
-      : topo.devices.find(device => ownedAddresses(device).includes(ip));
+  /**
+   * The device that has an address, `target` first when it is one of its
+   * own; else one that `from` meets over it (two sites may use the same
+   * private address: see addressesMeet), else the first drawn
+   */
+  const ownerOf = (ip: string, from: NetworkDevice): NetworkDevice | undefined => {
+    if (ownedAddresses(target).includes(ip)) return target;
+    const owners = topo.devices.filter(device => ownedAddresses(device).includes(ip));
+    if (owners.length < 2) return owners[0];
+    const meet = addressesMeet(topo);
+    return owners.find(owner => meet(from.id, owner.id, ip)) ?? owners[0];
+  };
   /**
    * The device the packet is addressed to at this point of the way. It is
    * `target` unless the packet is aimed at an address of a NAT device that
    * stands for it (a published address, or the address a flow went out with).
    */
-  let addressee = ownerOf(targetIp) ?? target;
+  let addressee = ownerOf(targetIp, source) ?? target;
 
   /**
    * What a device does with a packet addressed to itself when it stands for
@@ -596,7 +603,7 @@ function follow(sourceId: string, targetId: string, drawing: Topology, options: 
       // The packet is for this device, unless the device stands for another
       // (a device does not translate what it sends itself)
       const onward = step > 0 ? standsFor(current) : undefined;
-      const next = onward ? ownerOf(onward.to) : undefined;
+      const next = onward ? ownerOf(onward.to, current) : undefined;
       if (!onward || next?.id === current.id) {
         hops.push(makeHop(current, 'delivered', undefined, arrivalLink));
         return { verdict: 'success', hops, notes, ...addresses() };
