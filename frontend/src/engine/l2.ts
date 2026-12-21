@@ -1017,17 +1017,27 @@ function explain(request: L2Request, outcome: WalkOutcome): L2Failure {
   const { topo, from, wantIp, purpose, target, sender } = request;
   const arrivalLink = (node: Node) => node.link;
 
-  // Who should have answered, and the way there on the drawing
+  // Who should have answered, and the way there on the drawing. (Two sites
+  // may use the same private address: the owner of a next hop is one `from`
+  // meets over it, see addressesMeet, else the first drawn)
+  const owners =
+    purpose === 'deliver' ? [] : topo.devices.filter(d => d.id !== from.id && ownedAddresses(d).includes(wantIp));
+  const meet = owners.length > 1 ? addressesMeet(topo) : undefined;
   const owner =
-    purpose === 'deliver'
-      ? target
-      : topo.devices.find(d => d.id !== from.id && ownedAddresses(d).includes(wantIp));
+    purpose === 'deliver' ? target : (owners.find(d => meet?.(from.id, d.id, wantIp)) ?? owners[0]);
   const route = owner ? physicalRoute(request, owner.id) : undefined;
-  // The cables plugged into the interface that carries the address
+  // The cables plugged into the interface that carries the address (for a
+  // sub-interface, those of its port)
+  const ownerKeys = new Set(
+    owner ? listInterfaces(owner).filter(iface => iface.ip === wantIp).map(iface => cabledInterface(iface).key) : []
+  );
   const ownerLinks = new Set(
     owner
       ? topo.connections
-          .filter(connection => boundInterface(connection, owner)?.ip === wantIp)
+          .filter(connection => {
+            const key = boundInterface(connection, owner)?.key;
+            return key !== undefined && ownerKeys.has(key);
+          })
           .map(connection => connection.id)
       : []
   );
