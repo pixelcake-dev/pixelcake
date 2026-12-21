@@ -112,6 +112,18 @@ describe('PortEditor — sub-interfaces', () => {
     expect(Number.isNaN(port().subinterfaces?.[0].vlan)).toBe(true);
   });
 
+  it('a VLAN field left empty says the number is missing; one typed wrong says what was typed', () => {
+    const { port } = renderEditor({ id: 1, enabled: true, subinterfaces: [{ vlan: 10 }] }, 'Router');
+    const block = within(screen.getByTestId('subinterface-0'));
+    fireEvent.change(block.getByLabelText('Numero VLAN'), { target: { value: '' } });
+    expect(block.getByRole('alert')).toHaveTextContent(/^Manca il numero della VLAN: scrivi un numero da 1 a 4094$/);
+    fireEvent.change(block.getByLabelText('Numero VLAN'), { target: { value: 'abc' } });
+    expect(block.getByRole('alert')).toHaveTextContent(/^abc non è una VLAN: il numero va da 1 a 4094$/);
+    fireEvent.change(block.getByLabelText('Numero VLAN'), { target: { value: ' 12x ' } });
+    expect(block.getByRole('alert')).toHaveTextContent(/^12x non è una VLAN: il numero va da 1 a 4094$/);
+    expect(Number.isNaN(port().subinterfaces?.[0].vlan)).toBe(true);
+  });
+
   it('says what is wrong with an address, and with a network another interface already has', () => {
     renderEditor(
       { id: 1, enabled: true, subinterfaces: [{ vlan: 10, ip: '192.168.10.1', subnet: MASK }, { vlan: 20 }] },

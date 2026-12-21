@@ -249,9 +249,14 @@ export const interfaces: Dictionary['interfaces'] = {
     accessPortOneVlan: 'An access port is in one VLAN only: several VLANs need a trunk',
     nativeVlanOne: 'A trunk has one native VLAN: type a single number from 1 to 4094',
     subVlanRepeated: (vlan: number) => `VLAN ${vlan} already has a sub-interface on this port`,
+    /** A sub-interface whose VLAN field is empty, or holds no number */
+    subVlanMissing: 'The VLAN number is missing: type a number from 1 to 4094',
     networkOverlaps: (network: string, peer: string) =>
       `${network} overlaps ${peer}: two interfaces of one device cannot share a network`,
     ofSubinterface: (id: number, vlan: number, problem: string) => `Port ${id}.${vlan}: ${problem}`,
+    /** A sub-interface without a good VLAN, named by its place among those of the port */
+    ofUnnumberedSubinterface: (id: number, n: number, problem: string) =>
+      `Port ${id}, sub-interface ${n}: ${problem}`,
     cardNeedsName: 'The card needs a name, for example eth0',
     /** The notice that refuses to save the device: which port or card, then what is wrong with it */
     ofPort: (id: number, problem: string) => `Port ${id}: ${problem}`,

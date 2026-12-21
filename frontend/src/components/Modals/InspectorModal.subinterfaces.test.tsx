@@ -149,6 +149,21 @@ describe('InspectorModal — «Porte»', () => {
     saveDevice();
     expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('La VLAN 10 ha già una sottointerfaccia'));
   });
+
+  it('does not save a sub-interface whose VLAN is no number, and says which one by its place', () => {
+    openInspector('R-1');
+    openTab(/^Porte/);
+    selectPort(1);
+    fireEvent.change(
+      within(screen.getByTestId('subinterface-1')).getByLabelText('Numero VLAN'),
+      { target: { value: 'abc' } }
+    );
+    saveDevice();
+    expect(toast.error).toHaveBeenCalledWith(
+      'Porta 1, sottointerfaccia 2: Manca il numero della VLAN: scrivi un numero da 1 a 4094'
+    );
+    expect(device('R-1').ports?.[0].subinterfaces?.map((one) => one.vlan)).toEqual([10, 20, 30]);
+  });
 });
 
 describe('InspectorModal — «DHCP»', () => {

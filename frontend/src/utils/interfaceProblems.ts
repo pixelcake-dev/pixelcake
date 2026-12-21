@@ -164,8 +164,11 @@ export function subinterfaceProblems(
   const sub = port.subinterfaces?.[index];
   const problems: SubinterfaceProblems = {};
   if (!sub) return problems;
-  if (!isVlanNumber(sub.vlan)) {
-    problems.vlan = t.interfaces.problems.notVlan(Number.isNaN(sub.vlan) ? '' : String(sub.vlan));
+  if (Number.isNaN(sub.vlan)) {
+    // (the field was left empty, or holds no number: what was typed is the window's to say)
+    problems.vlan = t.interfaces.problems.subVlanMissing;
+  } else if (!isVlanNumber(sub.vlan)) {
+    problems.vlan = t.interfaces.problems.notVlan(sub.vlan);
   } else if (port.subinterfaces?.some((other, position) => position !== index && other.vlan === sub.vlan)) {
     problems.vlan = t.interfaces.problems.subVlanRepeated(sub.vlan);
   }
@@ -300,7 +303,10 @@ export function firstInterfaceProblem(
         const problem = vlan ?? address ?? overlap;
         if (!problem) continue;
         const sub = port.subinterfaces![index];
-        return isVlanNumber(sub.vlan) ? say.ofSubinterface(port.id, sub.vlan, problem) : say.ofPort(port.id, problem);
+        // (one without a good VLAN has no name yet: it is named by its place on the port)
+        return isVlanNumber(sub.vlan)
+          ? say.ofSubinterface(port.id, sub.vlan, problem)
+          : say.ofUnnumberedSubinterface(port.id, index + 1, problem);
       }
     }
   }
