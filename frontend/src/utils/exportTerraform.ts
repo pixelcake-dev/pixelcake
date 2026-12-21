@@ -3,7 +3,8 @@
  * Generates Terraform configuration from PixelCake topology
  */
 
-import type { NetworkDevice, NetworkConnection } from '@/types';
+import type { NetworkDevice, NetworkConnection, Port } from '@/types';
+import { isL3Type } from '@/engine/topology';
 
 /** Sanitize a label into a valid Terraform resource name */
 function sanitizeName(label: string): string {
@@ -44,6 +45,33 @@ function hclBlock(indent: number, name: string, entries: [string, string | numbe
   return `${pad}${name} {\n${lines.join('\n')}\n${pad}}`;
 }
 
+/**
+ * One flat block for each enabled sub-interface of a port, named after its
+ * parent port and its VLAN. Only a router or a firewall has them; a disabled
+ * port has none, as it has no block of its own.
+ */
+function generateSubinterfaceBlocks(device: NetworkDevice, port: Port): string[] {
+  if (!isL3Type(device.type) || !port.subinterfaces) return [];
+  const blocks: string[] = [];
+  for (const sub of port.subinterfaces) {
+    if (sub.enabled === false) continue;
+    const entries: [string, string | number | boolean][] = [
+      ['port', port.id],
+      ['vlan', sub.vlan],
+      ['name', `port-${port.id}.${sub.vlan}`],
+    ];
+    if (sub.ip) entries.push(['ip', sub.ip]);
+    if (sub.ip && sub.subnet) entries.push(['subnet', sub.subnet]);
+    if (sub.nat) entries.push(['nat', true]);
+    if (sub.dhcpServer) entries.push(['dhcp_pool', `${sub.dhcpServer.start}-${sub.dhcpServer.end}`]);
+    if (sub.securityZone) entries.push(['security_zone', sub.securityZone]);
+    if (sub.description) entries.push(['description', sub.description]);
+    const block = hclBlock(1, 'subinterface', entries);
+    if (block) blocks.push(block);
+  }
+  return blocks;
+}
+
 /** Generate port blocks for Switch/Router/Firewall */
 function generatePortBlocks(device: NetworkDevice): string {
   if (!device.ports || device.ports.length === 0) return '';
@@ -73,12 +101,15 @@ function generatePortBlocks(device: NetworkDevice): string {
       }
     }
 
+    if (port.nativeVlan !== undefined) entries.push(['native_vlan', port.nativeVlan]);
+
     if (port.description) entries.push(['description', port.description]);
 
     const blockName = device.type === 'Firewall' ? 'security_port' :
                       device.type === 'Router' ? 'interface' : 'port';
     const block = hclBlock(1, blockName, entries);
     if (block) lines.push(block);
+    lines.push(...generateSubinterfaceBlocks(device, port));
   }
 
   return lines.join('\n\n');

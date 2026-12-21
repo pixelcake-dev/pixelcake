@@ -149,6 +149,55 @@ describe('generateTerraform', () => {
       expect(output).toContain('    ips_enabled = true');
     });
 
+    it('emits one flat block for each enabled sub-interface, after the block of its port', () => {
+      const devices = [
+        makeDevice({
+          id: 'rt-1',
+          type: 'Router',
+          label: 'Stick Router',
+          ports: [
+            makePort({
+              id: 1,
+              ip: '192.168.1.1',
+              subnet: '255.255.255.0',
+              subinterfaces: [
+                {
+                  vlan: 10,
+                  ip: '192.168.10.1',
+                  subnet: '255.255.255.0',
+                  dhcpServer: { start: '192.168.10.100', end: '192.168.10.199' },
+                },
+                { vlan: 20, enabled: false, ip: '192.168.20.1' },
+                { vlan: 30, ip: '192.168.30.1', subnet: '255.255.255.0', nat: true, securityZone: 'dmz' },
+              ],
+            }),
+            makePort({ id: 2, enabled: false, subinterfaces: [{ vlan: 40, ip: '192.168.40.1' }] }),
+          ],
+        }),
+        makeDevice({
+          id: 'sw-1',
+          type: 'Switch',
+          label: 'Core',
+          ports: [makePort({ id: 24, portType: 'trunk', nativeVlan: 99, subinterfaces: [{ vlan: 10 }] })],
+        }),
+      ];
+
+      const output = generateTerraform(devices, []);
+
+      expect(countOccurrences(output, '  subinterface {')).toBe(2);
+      expect(output).toContain('    port = 1\n    vlan = 10\n    name = "port-1.10"');
+      expect(output).toContain('    ip = "192.168.10.1"');
+      expect(output).toContain('    dhcp_pool = "192.168.10.100-192.168.10.199"');
+      expect(output).toContain('    security_zone = "dmz"');
+      // the disabled sub-interface, the sub-interface of a disabled port and those of a switch are left out
+      expect(output).not.toContain('192.168.20.1');
+      expect(output).not.toContain('192.168.40.1');
+      expect(output).not.toContain('port-24.10');
+      expect(output.indexOf('  interface {')).toBeLessThan(output.indexOf('  subinterface {'));
+      // the native VLAN of a trunk is written with its port
+      expect(output).toContain('    native_vlan = 99');
+    });
+
     it('emits network_interface blocks for enabled NICs and skips disabled ones', () => {
       const devices = [
         makeDevice({
