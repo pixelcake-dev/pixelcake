@@ -9,8 +9,8 @@
  * Which addresses count:
  *
  *  - every address written by hand on an interface that is switched on (a
- *    port, a card) and the address of the device itself; an interface
- *    switched off answers nobody;
+ *    port, a sub-interface of a router port, a card) and the address of the
+ *    device itself; an interface switched off answers nobody;
  *  - not a lease: a DHCP server hands out only addresses that nobody it
  *    meets has (see ./dhcp and addressesMeet), so a leased address is never
  *    in conflict;

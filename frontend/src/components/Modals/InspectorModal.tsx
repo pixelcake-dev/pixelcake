@@ -202,7 +202,7 @@ const InspectorModal = () => {
   /** The DHCP pool of an interface, set from the «DHCP» tab (undefined: none) */
   const handlePoolChange = (iface: DeviceInterface, pool: DhcpPool | undefined) => {
     if (iface.kind === 'port') changePort(iface.port.id, { dhcpServer: pool });
-    else changeNic(iface.nic.id, { dhcpServer: pool });
+    else if (iface.kind === 'nic') changeNic(iface.nic.id, { dhcpServer: pool });
   };
 
   const handleAddNic = () => {
@@ -391,7 +391,7 @@ const InspectorModal = () => {
     const link = links.get(iface.key);
     if (!link) continue;
     if (iface.kind === 'port') linkedPorts.set(iface.port.id, linkPeerLabel(link));
-    else linkedNics.set(iface.nic.id, linkPeerLabel(link));
+    else if (iface.kind === 'nic') linkedNics.set(iface.nic.id, linkPeerLabel(link));
   }
 
   // Routers and firewalls route, and filter by their rules; firewalls also have zones

@@ -25,7 +25,7 @@ export function interfaceOptionLabel(iface: DeviceInterface): string {
     const name = iface.port.name ? ` — ${iface.port.name}` : '';
     return `${getT().common.interfaces.port(iface.port.id)}${name}${address}`;
   }
-  if (iface.nic.dhcp) return `${iface.label} (${iface.ip ? `${iface.ip} · DHCP` : 'DHCP'})`;
+  if (iface.kind === 'nic' && iface.nic.dhcp) return `${iface.label} (${iface.ip ? `${iface.ip} · DHCP` : 'DHCP'})`;
   return `${iface.label}${address}`;
 }
 

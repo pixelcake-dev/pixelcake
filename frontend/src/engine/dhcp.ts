@@ -8,16 +8,17 @@
  *  - CLIENT: a network card (NIC) with `dhcp` on, on a device that does not
  *    route. Its own ip/subnet/gateway are not read.
  *  - SERVER: one pool per interface, kept on the interface (`dhcpServer`): a
- *    router or firewall port, or a card of a server. It hands out the
- *    addresses from `start` to `end`, with the mask of the interface and a
- *    gateway: the one written in the pool, else the interface's own address
- *    on a router or firewall, else none. A pool may also name a DNS server
- *    (`dns`, any address): the card then asks that server for names, see
- *    ./dns.
+ *    router or firewall port or sub-interface, or a card of a server. It
+ *    hands out the addresses from `start` to `end`, with the mask of the
+ *    interface and a gateway: the one written in the pool, else the
+ *    interface's own address on a router or firewall, else none. A pool may
+ *    also name a DNS server (`dns`, any address): the card then asks that
+ *    server for names, see ./dns.
  *  - WHO ANSWERS WHOM: a card is served by a pool whose interface hears its
  *    broadcast, that is, sits on the same layer 2 network (see broadcastReach
- *    in ./l2). With more than one in reach, the first in drawing order that
- *    has an address left answers, and a warning names them.
+ *    in ./l2; a sub-interface hears the frames tagged with its VLAN). With
+ *    more than one in reach, the first in drawing order that has an address
+ *    left answers, and a warning names them.
  *  - WHICH ADDRESS: cards are served in drawing order (devices in order,
  *    cards in order); each gets the lowest address of the range that is
  *    free: not the network or broadcast address, and neither written by hand
@@ -63,7 +64,7 @@ import { withOwnMemo } from './memo';
 /** A pool, by the interface it is on */
 export interface DhcpServerRef {
   deviceId: string;
-  /** `port:2` / `nic:nic-1` (see DeviceInterface.key) */
+  /** `port:2` / `port:2.10` / `nic:nic-1` (see DeviceInterface.key) */
   interfaceKey: string;
 }
 
@@ -187,7 +188,9 @@ function isDhcpClient(iface: DeviceInterface): boolean {
 
 /** The pool kept on an interface, if any */
 export function poolOf(iface: DeviceInterface): DhcpPool | undefined {
-  return iface.kind === 'port' ? iface.port.dhcpServer : iface.nic.dhcpServer;
+  if (iface.kind === 'port') return iface.port.dhcpServer;
+  if (iface.kind === 'sub') return iface.sub.dhcpServer;
+  return iface.nic.dhcpServer;
 }
 
 /** How a pool is named in messages: `Router-Core port 2` / `Srv-Auth eth0` */

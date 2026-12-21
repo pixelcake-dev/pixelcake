@@ -134,13 +134,15 @@ export function networkContains(network: Network, ip: string): boolean {
 }
 
 /**
- * An address a device sends from and answers on: the IP of one of its ports
- * or NICs, or its device-level address when none of its interfaces has one.
+ * An address a device sends from and answers on: the IP of one of its ports,
+ * sub-interfaces or NICs, or its device-level address when none of its
+ * interfaces has one.
  */
 export interface L3Interface {
   /**
-   * The port or NIC that carries the address. Undefined for the device-level
-   * address, which is not tied to any one cable of the device.
+   * The port, sub-interface or NIC that carries the address. Undefined for
+   * the device-level address, which is not tied to any one cable of the
+   * device.
    */
   iface?: DeviceInterface;
   ip: string;
@@ -151,15 +153,16 @@ export interface L3Interface {
   enabled: boolean;
 }
 
-/** True when at least one port or NIC of the device carries an address */
+/** True when at least one port, sub-interface or NIC of the device carries an address */
 export function hasInterfaceAddresses(device: NetworkDevice): boolean {
   return listInterfaces(device).some(iface => iface.ip !== '');
 }
 
 /**
- * The addressed interfaces of a device, in interface order (ports, then
- * NICs). A device whose ports and NICs carry no address at all is addressed
- * at device level: one entry without `iface`, or none when it has no IP.
+ * The addressed interfaces of a device, in interface order (ports, each with
+ * its sub-interfaces, then NICs). A device whose interfaces carry no address
+ * at all is addressed at device level: one entry without `iface`, or none
+ * when it has no IP.
  *
  * The interface is the source of truth: on a device with addressed NICs the
  * device-level gateway is never used, even when a NIC has none.

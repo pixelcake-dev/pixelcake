@@ -207,7 +207,7 @@ function sidesFor(upper: NetworkDevice, lower: NetworkDevice): Pick<NetworkConne
 
 /** The binding field of one end (none when the end is left unbound) */
 function bound(end: ConnectionEnd, iface: DeviceInterface | undefined): Partial<NetworkConnection> {
-  if (!iface) return {};
+  if (!iface || iface.kind === 'sub') return {};
   if (end === 'source') return iface.kind === 'port' ? { sourcePort: iface.port.id } : { sourceNic: iface.nic.id };
   return iface.kind === 'port' ? { targetPort: iface.port.id } : { targetNic: iface.nic.id };
 }

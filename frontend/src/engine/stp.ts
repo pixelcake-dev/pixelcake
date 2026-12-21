@@ -233,7 +233,7 @@ const DEFAULT_COST = 20_000;
 
 /** The speed an interface is set to; undefined: none, or `auto` */
 function setSpeed(iface: DeviceInterface | undefined): LinkSpeed | undefined {
-  return SPEEDS.get(iface?.kind === 'port' ? iface.port.speed : iface?.nic.speed);
+  return SPEEDS.get(iface?.kind === 'nic' ? iface.nic.speed : iface?.port.speed);
 }
 
 /** Cost of a link: the lower of the two speeds; `auto` follows the other end; both: 1 Gbps */

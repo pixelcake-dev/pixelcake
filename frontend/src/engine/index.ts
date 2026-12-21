@@ -61,6 +61,10 @@ export type { Packet, FirewallVerdict } from './firewall';
 
 export {
   listInterfaces,
+  subInterfacesOf,
+  hasSubInterfaces,
+  subInterfaceAt,
+  cabledInterface,
   interfacePhrase,
   connectionEndOn,
   isEndBound,
@@ -81,6 +85,8 @@ export type {
   DeviceInterface,
   PortInterface,
   NicInterface,
+  SubInterfaceView,
+  CabledInterface,
   InterfaceLink,
 } from './interfaces';
 

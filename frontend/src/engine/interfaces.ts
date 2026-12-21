@@ -7,20 +7,27 @@
  * which interfaces are free, how unbound ends get bound and how stale or
  * conflicting bindings are dropped.
  *
+ * A port of a router or a firewall may also carry sub-interfaces (a router on
+ * a stick): one logical interface per VLAN, `port 1.10` for VLAN 10 on port
+ * 1. They have addresses, routes, zones, NAT and DHCP pools like any
+ * interface, but no cable of their own: a cable is always attached to the
+ * port, and the VLAN tag of a frame says which sub-interface it belongs to
+ * (see ./l2). On any other device they are ignored.
+ *
  * Pure and deterministic: no React, no Zustand, no side effects. Functions
  * never mutate their inputs and return the SAME reference when nothing
  * changed, so callers can cheaply detect a no-op.
  */
 
-import type { NetworkConnection, NetworkDevice, NetworkInterfaceCard, Port } from '@/types';
+import type { NetworkConnection, NetworkDevice, NetworkInterfaceCard, Port, SubInterface } from '@/types';
 
 /** Which end of a connection: its `source` or its `target` device */
 export type ConnectionEnd = 'source' | 'target';
 
 interface InterfaceBase {
-  /** Unique within the device: `port:3` / `nic:nic-1` */
+  /** Unique within the device: `port:3` / `port:3.10` / `nic:nic-1` */
   key: string;
-  /** Short English name: `port 3` / `eth0` */
+  /** Short English name: `port 3` / `port 3.10` / `eth0` */
   label: string;
   enabled: boolean;
   /** '' when the interface carries no address */
@@ -39,8 +46,24 @@ export interface NicInterface extends InterfaceBase {
   nic: NetworkInterfaceCard;
 }
 
-/** A Port or a NIC seen through one shape */
-export type DeviceInterface = PortInterface | NicInterface;
+/**
+ * A sub-interface of a router or firewall port: the logical interface of one
+ * VLAN on it (see SubInterface). Switched on when both it and its port are.
+ */
+export interface SubInterfaceView extends InterfaceBase {
+  kind: 'sub';
+  /** The port it is on: the cables attached there are its cables */
+  port: Port;
+  sub: SubInterface;
+  /** Its VLAN, which is also its number: VLAN 10 on port 1 is `port 1.10` */
+  vlan: number;
+}
+
+/** A Port, a NIC or a sub-interface seen through one shape */
+export type DeviceInterface = PortInterface | NicInterface | SubInterfaceView;
+
+/** An interface a cable can be attached to: a port or a NIC, never a sub-interface */
+export type CabledInterface = PortInterface | NicInterface;
 
 /** The link attached to an interface, seen from that interface's device */
 export interface InterfaceLink {
@@ -50,7 +73,7 @@ export interface InterfaceLink {
   /** Device on the other end (undefined when the connection dangles) */
   peer?: NetworkDevice;
   /** Interface the other end is bound to (undefined when unbound) */
-  peerInterface?: DeviceInterface;
+  peerInterface?: CabledInterface;
 }
 
 /** The four binding fields of a connection */
@@ -74,6 +97,20 @@ function fromPort(port: Port): PortInterface {
   };
 }
 
+function fromSub(port: Port, sub: SubInterface): SubInterfaceView {
+  return {
+    kind: 'sub',
+    key: `${portKey(port.id)}.${sub.vlan}`,
+    label: `port ${port.id}.${sub.vlan}`,
+    enabled: port.enabled !== false && sub.enabled !== false,
+    ip: sub.ip ?? '',
+    subnet: sub.subnet ?? '',
+    port,
+    sub,
+    vlan: sub.vlan,
+  };
+}
+
 function fromNic(nic: NetworkInterfaceCard): NicInterface {
   return {
     kind: 'nic',
@@ -86,17 +123,82 @@ function fromNic(nic: NetworkInterfaceCard): NicInterface {
   };
 }
 
-/** Every interface of a device in one list: ports first, then NICs */
-export function listInterfaces(device: NetworkDevice): DeviceInterface[] {
-  return [...(device.ports ?? []).map(fromPort), ...(device.nics ?? []).map(fromNic)];
+/**
+ * True when the device routes: a router or a firewall, the forwarding role
+ * `router` (see forwardingRole in ./topology, which reads the type the same
+ * way). Only these have sub-interfaces.
+ */
+function routes(device: NetworkDevice): boolean {
+  const type = device.type.toLowerCase();
+  return type.includes('router') || type.includes('firewall');
+}
+
+/** True for a number a sub-interface can have: a VLAN, 1 to 4094 */
+function isSubVlan(vlan: unknown): vlan is number {
+  return typeof vlan === 'number' && Number.isInteger(vlan) && vlan >= 1 && vlan <= 4094;
 }
 
 /**
- * How a failure message names an interface: `port 3` for ports,
- * `interface eth0` for NICs.
+ * The sub-interfaces of `port`, in VLAN order. None on a device that does not
+ * route; an entry without a valid VLAN, or with a VLAN the port already has,
+ * is left out.
+ */
+export function subInterfacesOf(device: NetworkDevice, port: Port): SubInterfaceView[] {
+  const subs = port.subinterfaces;
+  if (!subs || subs.length === 0 || !routes(device)) return [];
+  const vlans = new Set<number>();
+  const kept: SubInterface[] = [];
+  for (const sub of subs) {
+    if (!sub || !isSubVlan(sub.vlan) || vlans.has(sub.vlan)) continue;
+    vlans.add(sub.vlan);
+    kept.push(sub);
+  }
+  return kept.sort((a, b) => a.vlan - b.vlan).map(sub => fromSub(port, sub));
+}
+
+/** True when `port` of `device` carries sub-interfaces (see subInterfacesOf) */
+export function hasSubInterfaces(device: NetworkDevice, port: Port): boolean {
+  return (port.subinterfaces?.length ?? 0) > 0 && subInterfacesOf(device, port).length > 0;
+}
+
+/** The sub-interface for `vlan` on port `portId` of `device`, if it has one */
+export function subInterfaceAt(
+  device: NetworkDevice,
+  portId: number,
+  vlan: number
+): SubInterfaceView | undefined {
+  const port = device.ports?.find(candidate => candidate.id === portId);
+  return port ? subInterfacesOf(device, port).find(sub => sub.vlan === vlan) : undefined;
+}
+
+/**
+ * Every interface of a device in one list: ports first, each followed by its
+ * sub-interfaces, then NICs
+ */
+export function listInterfaces(device: NetworkDevice): DeviceInterface[] {
+  const list: DeviceInterface[] = [];
+  for (const port of device.ports ?? []) {
+    list.push(fromPort(port));
+    if (port.subinterfaces?.length) list.push(...subInterfacesOf(device, port));
+  }
+  for (const nic of device.nics ?? []) list.push(fromNic(nic));
+  return list;
+}
+
+/**
+ * The interface whose cables `iface` uses: the port of a sub-interface, else
+ * the interface itself
+ */
+export function cabledInterface(iface: DeviceInterface): CabledInterface {
+  return iface.kind === 'sub' ? fromPort(iface.port) : iface;
+}
+
+/**
+ * How a failure message names an interface: `port 3` for ports, `port 3.10`
+ * for sub-interfaces, `interface eth0` for NICs.
  */
 export function interfacePhrase(iface: DeviceInterface): string {
-  return iface.kind === 'port' ? iface.label : `interface ${iface.label}`;
+  return iface.kind === 'nic' ? `interface ${iface.label}` : iface.label;
 }
 
 /** The end of `connection` that sits on `deviceId` (source wins on a self-loop) */
@@ -130,13 +232,14 @@ export function isEndBound(connection: NetworkConnection, end: ConnectionEnd): b
  * The interface of `device` that `connection` is bound to. `end` defaults to
  * the end sitting on the device. Undefined when the end is unbound or its
  * binding points at a port/NIC the device does not have. A port binding wins
- * over a NIC binding if corrupt data carries both.
+ * over a NIC binding if corrupt data carries both. Always a port or a NIC:
+ * a cable is never attached to a sub-interface.
  */
 export function boundInterface(
   connection: NetworkConnection,
   device: NetworkDevice,
   end: ConnectionEnd | undefined = connectionEndOn(connection, device.id)
-): DeviceInterface | undefined {
+): CabledInterface | undefined {
   if (!end || endDeviceId(connection, end) !== device.id) return undefined;
 
   const portId = endPort(connection, end);
@@ -152,7 +255,10 @@ export function boundInterface(
   return undefined;
 }
 
-/** The binding fields that attach `end` to `iface` (or detach it when undefined) */
+/**
+ * The binding fields that attach `end` to `iface` (or detach it when
+ * undefined, or a sub-interface: no cable is attached to one)
+ */
 export function bindingFor(
   end: ConnectionEnd,
   iface: DeviceInterface | undefined
@@ -238,15 +344,19 @@ export function usedInterfaceKeys(
 /**
  * True when the ports of a device stand for different security policies, so
  * that picking one for the user would be picking a policy: a firewall whose
- * ports carry security zones. On these devices a link end is never bound
- * automatically; the user chooses the port (and with it the zone) in the
- * connection inspector, and until then the trace says the zones are not
- * applied.
+ * ports, or their sub-interfaces, carry security zones. On these devices a
+ * link end is never bound automatically; the user chooses the port (and with
+ * it the zone) in the connection inspector, and until then the trace says the
+ * zones are not applied.
  */
 export function requiresExplicitBinding(device: NetworkDevice): boolean {
   return (
     device.type.toLowerCase().includes('firewall') &&
-    (device.ports ?? []).some(port => port.securityZone !== undefined)
+    (device.ports ?? []).some(
+      port =>
+        port.securityZone !== undefined ||
+        subInterfacesOf(device, port).some(sub => sub.sub.securityZone !== undefined)
+    )
   );
 }
 
@@ -260,7 +370,7 @@ export function requiresExplicitBinding(device: NetworkDevice): boolean {
 function pickFreeInterface(
   device: NetworkDevice,
   used: ReadonlySet<string>
-): DeviceInterface | undefined {
+): CabledInterface | undefined {
   if (requiresExplicitBinding(device)) return undefined;
 
   const freePorts = (device.ports ?? [])
@@ -268,7 +378,7 @@ function pickFreeInterface(
     .filter(iface => !used.has(iface.key))
     .sort((a, b) => a.port.id - b.port.id);
   const freeNics = (device.nics ?? []).map(fromNic).filter(iface => !used.has(iface.key));
-  const free: DeviceInterface[] = [...freePorts, ...freeNics];
+  const free: CabledInterface[] = [...freePorts, ...freeNics];
   return free.find(iface => iface.enabled) ?? free[0];
 }
 
@@ -280,7 +390,7 @@ function pickFreeInterface(
 export function firstFreeInterface(
   device: NetworkDevice,
   connections: NetworkConnection[]
-): DeviceInterface | undefined {
+): CabledInterface | undefined {
   return pickFreeInterface(device, usedInterfaceKeys(device, connections));
 }
 

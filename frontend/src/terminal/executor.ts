@@ -84,7 +84,7 @@ import type {
   Topology,
   TraceResult,
   InterfaceLink,
-  DeviceInterface,
+  CabledInterface,
   FlowResult,
   DhcpPoolState,
   DhcpResolution,
@@ -858,7 +858,7 @@ function showInterfaces(topo: Topology, d: NetworkDevice): TerminalLine[] {
           iface.enabled ? 'normal' : 'muted'
         )
       );
-    } else {
+    } else if (iface.kind === 'nic') {
       // (a card whose address comes from a DHCP server says so where a port says its zone)
       const mode = iface.nic.dhcp ? 'dhcp' : '-';
       lines.push(
@@ -1540,8 +1540,8 @@ function runPort(action: 'enable' | 'disable', portId: number, deviceQuery: stri
 /* ── interfaces ───────────────────────────────────────────────────────── */
 
 /** The port (by number) or NIC (by name or id) the user means */
-function findInterface(device: NetworkDevice, id: string): DeviceInterface | undefined {
-  const interfaces = listInterfaces(device);
+function findInterface(device: NetworkDevice, id: string): CabledInterface | undefined {
+  const interfaces = listInterfaces(device).filter((i): i is CabledInterface => i.kind !== 'sub');
   if (/^\d+$/.test(id)) {
     const port = interfaces.find((i) => i.kind === 'port' && i.port.id === parseInt(id, 10));
     if (port) return port;
