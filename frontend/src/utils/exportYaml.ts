@@ -30,10 +30,12 @@ function yamlValue(val: string | number | boolean | undefined | null): string {
   if (typeof val === 'boolean') return val ? 'true' : 'false';
   if (typeof val === 'number') return String(val);
   // Wrap in quotes if string contains special chars or is empty, or if YAML
-  // would read it as something else than text (10, 1.50, 0x1F, true, null)
+  // would read it as something else than text (10, 1.50, 0x1F, true, null).
+  // A line end is written as \n, as in yamlText: written as it is, it would
+  // break the file (a description typed on two lines)
   const s = String(val);
-  if (s === '' || /[:#[\]{}&*!|>'"%@`,?]/.test(s) || s.trim() !== s || READ_AS_NOT_TEXT.test(s)) {
-    return `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+  if (s === '' || /[:#[\]{}&*!|>'"%@`,?\r\n]/.test(s) || s.trim() !== s || READ_AS_NOT_TEXT.test(s)) {
+    return `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r\n?|\n/g, '\\n')}"`;
   }
   return s;
 }
