@@ -261,9 +261,34 @@ describe('traceroute across the Internet', () => {
     expect(result.stopReason).toMatch(/^Internet does not carry private addresses: 192\.168\.1\.10/);
   });
 
-  it('a router behind a port forward answers, translated by the device that forwards', () => {
-    // Client ─ R-ISP ─ Internet ─ FW (publishes 10.0.1.10 at 203.0.113.2) ─ R-in ─ Server
-    const t = topo(
+  /**
+   * Client ─ R-ISP ─ Internet ─ FW (publishes 10.0.1.10 at 203.0.113.2) ─ R-in ─ Server.
+   * With `second`, FW has another way out, which what goes to the client
+   * takes: port 3 (192.0.2.2, no NAT) to R-ISP2 (192.0.2.1 | 198.51.100.2),
+   * across Internet 2 or by a cable, back onto the client's network, where
+   * SW-C joins the client, R-ISP and R-ISP2
+   */
+  function published(second?: 'internet' | 'cable'): Topology {
+    const wayOut = second
+      ? {
+          routes: [route('10.0.1.0/24', '10.0.0.2'), route('198.51.100.0/24', '192.0.2.1')],
+          ports: [port(1, { ip: '203.0.113.2', nat: true }), port(2, { ip: '10.0.0.1' }), port(3, { ip: '192.0.2.2' })],
+        }
+      : {
+          routes: [route('10.0.1.0/24', '10.0.0.2')],
+          ports: [port(1, { ip: '203.0.113.2', nat: true }), port(2, { ip: '10.0.0.1' })],
+        };
+    const client = second
+      ? [
+          link('client', 'swc', { sourceNic: 'nic-1', targetPort: 1 }),
+          link('isp', 'swc', { sourcePort: 1, targetPort: 2 }),
+          link('isp2', 'swc', { sourcePort: 2, targetPort: 3 }),
+          ...(second === 'internet'
+            ? [link('fw', 'internet2', { sourcePort: 3 }), link('internet2', 'isp2', { targetPort: 1 })]
+            : [link('fw', 'isp2', { sourcePort: 3, targetPort: 1 })]),
+        ]
+      : [link('client', 'isp', { sourceNic: 'nic-1', targetPort: 1 })];
+    return topo(
       [
         host('client', '198.51.100.10', '198.51.100.1', { label: 'Client' }),
         device({
@@ -278,9 +303,8 @@ describe('traceroute across the Internet', () => {
           label: 'FW',
           type: 'Router',
           gateway: '203.0.113.1',
-          routes: [route('10.0.1.0/24', '10.0.0.2')],
-          ports: [port(1, { ip: '203.0.113.2', nat: true }), port(2, { ip: '10.0.0.1' })],
           portForwards: [forward('any', 1, '10.0.1.10')],
+          ...wayOut,
         }),
         device({
           id: 'rin',
@@ -290,16 +314,31 @@ describe('traceroute across the Internet', () => {
           ports: [port(1, { ip: '10.0.0.2' }), port(2, { ip: '10.0.1.1' })],
         }),
         host('srv', '10.0.1.10', '10.0.1.1', { label: 'Server', type: 'Server' }),
+        ...(second
+          ? [
+              device({
+                id: 'isp2',
+                label: 'R-ISP2',
+                type: 'Router',
+                ports: [port(1, { ip: '192.0.2.1' }), port(2, { ip: '198.51.100.2' })],
+              }),
+              switchWith('swc', [port(1), port(2), port(3)], { label: 'SW-C' }),
+            ]
+          : []),
+        ...(second === 'internet' ? [device({ id: 'internet2', label: 'Internet 2', type: 'Cloud' })] : []),
       ],
       [
-        link('client', 'isp', { sourceNic: 'nic-1', targetPort: 1 }),
+        ...client,
         link('isp', 'internet', { sourcePort: 2 }),
         link('internet', 'fw', { targetPort: 1 }),
         link('fw', 'rin', { sourcePort: 2, targetPort: 1 }),
         link('rin', 'srv', { sourcePort: 2, targetNic: 'nic-1' }),
       ]
     );
-    const result = traceroute(t, 'client', 'srv', { targetIp: '203.0.113.2' });
+  }
+
+  it('a router behind a port forward answers, translated by the device that forwards', () => {
+    const result = traceroute(published(), 'client', 'srv', { targetIp: '203.0.113.2' });
     expect(result.verdict).toBe('success');
     // R-in's answer leaves FW from the address the client sent its probes to
     expect(listed(result.hops)).toEqual([
@@ -310,6 +349,23 @@ describe('traceroute across the Internet', () => {
       '5 srv 203.0.113.2 (destination)',
     ]);
     expect(result.hops[3].ms).toBeDefined();
+  });
+
+  it('a router behind a port forward answers translated, whatever way its answer leaves the device that forwards', () => {
+    const result = traceroute(published('internet'), 'client', 'srv', { targetIp: '203.0.113.2' });
+    expect(result.verdict).toBe('success');
+    expect(listed(result.hops)).toEqual([
+      '1 isp 198.51.100.1',
+      '2 internet',
+      '3 fw 203.0.113.2',
+      '4 rin 203.0.113.2',
+      '5 srv 203.0.113.2 (destination)',
+    ]);
+    // R-in cannot reach the server: it says so, from the published address too
+    const t = withFailures(published('cable'), { devices: [], connections: ['rin--srv'] });
+    const stopped = traceroute(t, 'client', 'srv', { targetIp: '203.0.113.2' });
+    expect(listed(stopped.hops)).toEqual(['1 isp 198.51.100.1', '2 internet', '3 fw 203.0.113.2', '4 rin 203.0.113.2 !N']);
+    expect(stopped.stopReason).toBe('link R-in–Server is down');
   });
 });
 
