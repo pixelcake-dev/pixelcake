@@ -10,7 +10,7 @@ A router decides where to send a packet by looking its destination up in a table
 
 Every router and every firewall has a routing table, and the engine reads it each time a packet reaches one of them. A PC has one too, but no route can be written on it: its rows are the network and the gateway of each of its network cards ([Addresses and gateways](../building/addresses.md#end-devices)), and `show routes` prints them. The rows of a table are of three kinds:
 
-- **connected**: a network one of the ports of the device is in. It needs no route: giving a port an address is enough ([The ports of a router](../building/addresses.md#router-ports)).
+- **connected**: a network one of the ports or sub-interfaces of the device is in. It needs no route: giving a port an address is enough ([The ports of a router](../building/addresses.md#router-ports)).
 - **static**: a route you wrote, with a network and a next hop.
 - **default**: the route for every address that no other row fits.
 
@@ -39,7 +39,7 @@ The first three rows are connected networks, each with the port it is on. The la
 
 A static route is a network and a next hop: the address of the router that is closer to that network. In the window of the router, in the “Routes” tab, press “Add route” under “Static routes”. Write the network and its mask in “Destination network”, for example `192.168.2.0/24`, the address in “Next hop”, and if you like a reminder in “Note”. Nothing changes until you press “Save”. A row left blank is not kept, and a destination that is not a network is refused: write it as `192.168.30.0/24`, or as `default`.
 
-The next hop has to be in a network the router is attached to. If it is not, the row stays in the table, marked as unusable, and the router passes it over, as a real one does: the traffic for its network goes by the next route to the same network, or by the default route, and the answer says so in a note. With no other way, the packet stops at the router with that reason. The terminal warns when you write it:
+The next hop has to be in a network the router is attached to. If it is not, the row stays in the table, marked as unusable, and the router passes it over, as a real one does: the traffic for its network goes by the next route to the same network, or by the default route, and the answer says so in a note. With no other way, the packet stops at the router with that reason, and the router sends the sender the error net unreachable. The terminal warns when you write it:
 
 ```ncl sample=two-sites
 pixelcake> add route 192.168.9.0/24 via 10.0.9.9 on R-HQ
@@ -58,7 +58,7 @@ DESTINATION          VIA              OUT      KIND
 
 Routes belong on routers and firewalls. The terminal refuses `add route` on a PC, and says that an end device has one way out, its gateway.
 
-A second route to a network that already has one does not add a row: it changes the next hop of the first (for a second row, see [Backup routes](#backup)). Here the route to the branch is taken away and written again, once with each next hop:
+A second route to a network that already has one does not add a row: it changes the next hop of the first (for a second row, see [Backup routes](#backup)). Here the route to the branch is taken away and written again, once with each next hop. Without the route, R-HQ drops the ping and sends PC-HQ-1 the error net unreachable, from 192.168.1.1, the port the ping came in by ([when a packet is dropped](../asking/how-the-engine-decides.md#icmp-errors)):
 
 ```ncl sample=two-sites
 pixelcake> remove route 192.168.2.0/24 from R-HQ
@@ -108,7 +108,7 @@ Pinging PC-Branch-1 (192.168.2.11) from PC-HQ-1...
 Reply from 192.168.2.11: hops=7 time=1.5ms
 ```
 
-The request got to the branch. The reply could not leave R-Branch, and the reason says which router lacked the route and for which address.
+The request got to the branch. The reply could not leave R-Branch, and the reason says which router lacked the route and for which address. R-Branch sends its error to PC-Branch-1, the sender of the reply, so PC-HQ-1 gets nothing back: `Request timed out.`
 
 ## The default route {#default-route}
 
@@ -267,7 +267,22 @@ Tracing route to PC-Branch-1 (192.168.2.11) from PC-HQ-1:
   5  ○ R-Backup (Router)  — routed: default route via 10.0.1.1 (port 1)
   6  ✗ R-HQ (Router)  — routing loop: the packet comes back to R-HQ
 Trace failed (blocked): routing loop: the packet comes back to R-HQ
+pixelcake> ping PC-Branch-1 from PC-HQ-1
+Pinging PC-Branch-1 (192.168.2.11) from PC-HQ-1...
+Reply from 10.0.1.2: TTL expired in transit.
+Ping failed (blocked): request: routing loop: the packet comes back to R-HQ
+  dropped at: R-HQ
+pixelcake> traceroute PC-Branch-1 from PC-HQ-1
+Traceroute to PC-Branch-1 (192.168.2.11) from PC-HQ-1, 30 hops max:
+  1  R-HQ (192.168.1.1)  0.14 ms
+  2  R-Backup (10.0.1.2)  16 ms
+  3  R-HQ (10.0.1.1)  16 ms
+  4  R-Backup (10.0.1.2)  33 ms
+  the packet goes round a loop: the same routers answer again and again
+Traceroute stopped: routing loop: the packet comes back to R-HQ
 ```
+
+The engine stops the packet where it comes back to R-HQ. A real packet would go round until its time to live ran out, here at R-Backup, which sends the error time exceeded: that is the first line of the ping ([who sends which error](../asking/how-the-engine-decides.md#who-sends)). `traceroute` shows the two routers answering in turn ([traceroute](../asking/how-the-engine-decides.md#traceroute)).
 
 ## Limits {#limits}
 
@@ -275,6 +290,6 @@ Trace failed (blocked): routing loop: the packet comes back to R-HQ
 > - There is no dynamic routing: no RIP, OSPF or BGP. No route is learned or announced; every route is written by hand.
 > - Two routes to the same network are not shared. The first is used, and the second only when the interface of the first has no working link. There are no metrics and no distances to compare.
 > - Only what is attached to the port counts. A next hop that goes down behind a switch does not take the interface down: the route stays and the traffic is lost there, as with any static route.
-> - A next hop is an address, not an interface. There are no routes through a port, no policy routing, and no sub-interfaces on a port.
+> - A next hop is an address, not an interface. There are no routes through a port and no policy routing. A sub-interface counts as a port: its network is connected, and a route can leave by it.
 > - A port switched off is seen from the other end of its own cable only. With a switch between the two routers, the one beyond the switch does not notice, as with any line that goes down behind a switch.
 > - A failure simulated in presentation mode changes nothing in the drawing.

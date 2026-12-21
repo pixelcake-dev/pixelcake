@@ -78,7 +78,7 @@ export const interfaces = {
     },
     nativeVlan: 'VLAN nativa',
     nativeVlanHint:
-      "La VLAN i cui frame attraversano il trunk senza etichetta. Vuoto: VLAN 1. Lo switch dall'altra parte del cavo deve usare la stessa, altrimenti i suoi frame cambiano VLAN.",
+      "La VLAN le cui trame attraversano il trunk senza etichetta. Vuoto: VLAN 1. Lo switch dall'altra parte del cavo deve usare la stessa, altrimenti le sue trame cambiano VLAN.",
     poe: 'PoE attivo (Power over Ethernet)',
 
     /** A router, a firewall: the address of the port, what leaves by it */
@@ -106,7 +106,7 @@ export const interfaces = {
     title: 'Sottointerfacce',
     intro:
       'Una per ogni VLAN servita dalla porta, per un router che raggiunge più VLAN con un solo cavo (router on a stick). ' +
-      "I frame con l'etichetta di una VLAN arrivano alla sua sottointerfaccia; quelli senza etichetta appartengono all'indirizzo della porta stessa. " +
+      "Le trame con l'etichetta di una VLAN arrivano alla sua sottointerfaccia; quelle senza etichetta appartengono all'indirizzo della porta stessa. " +
       "Lo switch dall'altra parte ha bisogno di un trunk che trasporti queste VLAN.",
     none: 'Nessuna sottointerfaccia: la porta serve solo la propria rete.',
     add: 'Aggiungi una sottointerfaccia',
@@ -126,7 +126,7 @@ export const interfaces = {
     portDisabled: 'La porta è disabilitata: lo sono anche le sue sottointerfacce.',
     /** Under the address of a port that has sub-interfaces */
     untaggedHint:
-      'La porta ha delle sottointerfacce: questo indirizzo vale per il traffico senza etichetta. Lascialo vuoto se il cavo porta solo frame con etichetta.',
+      'La porta ha delle sottointerfacce: questo indirizzo vale per il traffico senza etichetta. Lascialo vuoto se il cavo porta solo trame con etichetta.',
   },
 
   /** The grid of the ports */

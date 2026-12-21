@@ -39,7 +39,7 @@ Le porte di uno switch non hanno indirizzo: uno switch ne ha uno suo, per essere
 - è il **gateway dei dispositivi collegati lì**: lo scrivono nel loro «Gateway»;
 - la sua rete è **collegata** al router: un pacchetto diretto lì viene consegnato senza bisogno di una rotta.
 
-Router-1, nella rete di esempio dell'ufficio, ha due porte, una in ciascuna rete. Una porta senza indirizzo non sta in nessuna rete; un router le cui porte non ne hanno lascia comunque passare il traffico, con una nota che dice che gateway e instradamento non sono stati verificati, così i disegni fatti senza indirizzi continuano a funzionare. Più VLAN su uno switch sono più reti, e un router ha bisogno di una porta in ciascuna ([VLAN](vlans.md#between-vlans)). Una rete dietro un altro router si raggiunge con una rotta ([Rotte](../services/routes.md#static)).
+Router-1, nella rete di esempio dell'ufficio, ha due porte, una in ciascuna rete. Una porta senza indirizzo non sta in nessuna rete; un router le cui porte non ne hanno lascia comunque passare il traffico, con una nota che dice che gateway e instradamento non sono stati verificati, così i disegni fatti senza indirizzi continuano a funzionare. Più VLAN su uno switch sono più reti, e un router ha bisogno di un indirizzo in ciascuna: una porta per ogni VLAN, oppure una porta sola su un trunk con una sottointerfaccia per ogni VLAN, ciascuna con il suo indirizzo ([VLAN](vlans.md#between-vlans), [il router on a stick](vlans.md#router-on-a-stick)). Una rete dietro un altro router si raggiunge con una rotta ([Rotte](../services/routes.md#static)).
 
 ## Il gateway {#gateway}
 
@@ -100,6 +100,8 @@ Reply from 192.168.10.1: Destination host unreachable.
 Ping failed (blocked): request: PC-2 (192.168.20.77) does not answer on the network of Router-1
   dropped at: Router-1
 ```
+
+Router-1 lo dice a PC-1, con l'errore host irraggiungibile da 192.168.10.1, la sua porta sulla rete di PC-1 ([quando un pacchetto viene scartato](../asking/how-the-engine-decides.md#icmp-errors)). Nei casi precedenti nessun router ha preso il pacchetto: PC-1 se ne accorge da solo, e il ping non stampa questa riga.
 
 Nessuno di questi valori viene rifiutato quando lo scrivi. La finestra controlla che un indirizzo sia fatto di quattro numeri da 0 a 255, che una subnet mask sia una maschera, e che una maschera abbia un indirizzo ([Porte e schede di rete](ports-and-cards.md#problems)); non controlla che un gateway sia nella rete della scheda, o che un indirizzo appartenga alla rete del cavo a cui è collegato. A questo serve interrogare la rete: un `ping`, o un `trace`, dice dove si è fermato il pacchetto e perché. Non viene rifiutato nemmeno un indirizzo che ha già un altro dispositivo, ma viene segnalato subito ([più sotto](#conflicts)).
 
@@ -162,6 +164,6 @@ Ogni rete di esempio porta con sé le sue impostazioni: quella dell'azienda, per
 
 > [!LIMITS]
 > - Solo IPv4. Non c'è l'IPv6.
-> - Una porta o una scheda ha un solo indirizzo. Un secondo indirizzo sulla stessa interfaccia, una sottointerfaccia e un indirizzo che si sposta tra dispositivi (VRRP, HSRP) non sono modellati.
+> - Una porta o una scheda ha un solo indirizzo. Un secondo indirizzo sulla stessa interfaccia e un indirizzo che si sposta tra dispositivi (VRRP, HSRP) non sono modellati. Una porta di router o di firewall può avere delle sottointerfacce, una per ogni VLAN, ciascuna con un indirizzo suo.
 > - Non c'è l'ARP. Un conflitto si trova nel disegno, non nel traffico: quale dei due dispositivi risponderebbe non viene calcolato, e un gateway in conflitto non viene notato dai pacchetti che ci passano soltanto attraverso. Due interfacce dello stesso dispositivo con lo stesso indirizzo non sono considerate un conflitto.
 > - Un gateway viene controllato solo quando un pacchetto ne ha bisogno: il canvas ne accetta uno lontano dalla rete della sua scheda.

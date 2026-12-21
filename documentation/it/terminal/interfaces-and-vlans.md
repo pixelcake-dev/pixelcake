@@ -216,7 +216,7 @@ port 1 on SW-Office has no VLAN of its own now
 interface <n> native <vlan>|none [on] <switch>
 ```
 
-La VLAN nativa di un trunk: la VLAN i cui frame attraversano il cavo senza etichetta. È la VLAN 1 se la porta non ne indica un'altra; `none` la riporta a 1. Una porta access non ne ha, e rifiuta. I due capi di un cavo dovrebbero essere d'accordo: con VLAN native diverse i frame senza etichetta cambiano VLAN.
+La VLAN nativa di un trunk: la VLAN le cui trame attraversano il cavo senza etichetta. È la VLAN 1 se la porta non ne indica un'altra; `none` la riporta a 1. Una porta access non ne ha, e rifiuta. I due capi di un cavo dovrebbero essere d'accordo: con VLAN native diverse le trame senza etichetta cambiano VLAN.
 
 ## Sottointerfacce {#subinterfaces}
 
@@ -264,7 +264,7 @@ stp on|off|priority …
 spanning tree on|off|priority …
 ```
 
-Degli switch chiusi in un anello si passerebbero un frame all'infinito. Lo spanning tree lo impedisce: gli switch si accordano su uno di loro come radice, ognuno prende la strada che costa meno per arrivarci, e ogni porta che non serve viene bloccata. Questi comandi lo impostano su uno switch: se partecipa, e la sua priorità di bridge. La priorità più bassa di una parte collegata del disegno fa di quello switch la sua radice, e tra due priorità uguali vince l'indirizzo MAC più basso (lo stampa `show config`). Uno switch che nessuno ha impostato partecipa, con priorità 32768.
+Degli switch chiusi in un anello si passerebbero una trama all'infinito. Lo spanning tree lo impedisce: gli switch si accordano su uno di loro come radice, ognuno prende la strada che costa meno per arrivarci, e ogni porta che non serve viene bloccata. Questi comandi lo impostano su uno switch: se partecipa, e la sua priorità di bridge. La priorità più bassa di una parte collegata del disegno fa di quello switch la sua radice, e tra due priorità uguali vince l'indirizzo MAC più basso (lo stampa `show config`). Uno switch che nessuno ha impostato partecipa, con priorità 32768.
 
 | Parametro | Che cos'è |
 |---|---|

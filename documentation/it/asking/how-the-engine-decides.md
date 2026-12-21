@@ -1,6 +1,6 @@
 ---
 title: "Come decide il motore"
-description: "Il percorso di un pacchetto salto per salto, al livello 3 e al livello 2, i motivi che dà quando si ferma, e che cosa non è simulato."
+description: "Il percorso di un pacchetto salto per salto, al livello 3 e al livello 2, i motivi che dà quando si ferma, gli errori che i router rimandano indietro, traceroute, e che cosa non è simulato."
 order: 2
 ---
 
@@ -52,13 +52,13 @@ Un dispositivo che lavora al livello 3 decide in quest'ordine: se il pacchetto �
 
 Il dispositivo cerca la destinazione nella sua tabella di instradamento. Le voci sono di tre tipi:
 
-- **collegata**: una rete in cui sta una delle sue porte o schede con un indirizzo;
+- **collegata**: una rete in cui sta una delle sue porte, sottointerfacce o schede con un indirizzo;
 - **statica**: una rotta scritta su un router o su un firewall;
 - **predefinita**: il gateway di una scheda di rete, il gateway di un router, o una rotta scritta verso `default`.
 
 Vince la voce più specifica. A parità di lunghezza una rete collegata batte una rotta statica, e una rotta statica batte la predefinita. Di due rotte verso la stessa rete si usa la prima scritta, e le altre sono [rotte di riserva](../services/routes.md#backup). Una rotta che esce da una porta spenta non si usa. La tabella è spiegata in [la tabella di instradamento](../services/routes.md#routing-table).
 
-Quando non c'è nessuna voce, il pacchetto si ferma qui e il motivo dice quale dispositivo e che cosa manca: `no default gateway configured on PC-1`, oppure `Router-1 has no route to 192.168.30.11`. Una rotta il cui prossimo salto non sta in nessuna rete del dispositivo non porta da nessuna parte: viene saltata, come fa un router vero, e decide la voce successiva, una rotta di riserva o la rotta predefinita, con una nota. Se era l'unica strada, il pacchetto si ferma lì con quel motivo: `Router-1 cannot use the route 192.168.30.0/24 via 172.16.0.1: that address is on none of its networks`. Quando l'unica strada esce da una porta spenta, il motivo è quella porta: `port 2 on Router-1 is disabled`.
+Quando non c'è nessuna voce, il pacchetto si ferma qui e il motivo dice quale dispositivo e che cosa manca: `no default gateway configured on PC-1`, oppure `Router-1 has no route to 192.168.30.11`. Una rotta il cui prossimo salto non sta in nessuna rete del dispositivo non porta da nessuna parte: viene saltata, come fa un router vero, e decide la voce successiva, una rotta di riserva o la rotta predefinita, con una nota. Se era l'unica strada, il pacchetto si ferma lì con quel motivo: `Router-1 cannot use the route 192.168.30.0/24 via 172.16.0.1: that address is on none of its networks`. Quando l'unica strada esce da una porta spenta, il motivo è quella porta: `port 2 on Router-1 is disabled`. Un router lungo la strada che ferma un pacchetto per uno di questi motivi lo dice al mittente, con l'errore [rete irraggiungibile](#who-sends); un mittente che non ha una via d'uscita se ne accorge da solo.
 
 Trovato l'indirizzo successivo, il motore cerca il dispositivo che risponde per quell'indirizzo sulla rete del mittente. Se non c'è, il motivo dice che cosa c'è al suo posto: `PC-1 uses gateway 192.168.10.99, but Router-1 port 1 on its network is 192.168.10.1`. Vedi [il gateway](../building/addresses.md#gateway).
 
@@ -138,7 +138,7 @@ A ogni cavo il motore controlla, in quest'ordine:
 3. **La VLAN può uscire da quella porta.** Su uno switch che applica le VLAN, una porta di accesso lascia uscire solo la sua VLAN, e un trunk solo quelle che trasporta: `VLAN 10 does not leave through port 2 on SW-Office: it is in the default VLAN 1`. Vedi [VLAN](../building/vlans.md) e, per la regola sulle porte che nessuno ha toccato, [la VLAN 1](../building/vlans.md#vlan-1).
 4. **Un router o un firewall senza indirizzi sulle porte** lascia passare il pacchetto, e un firewall di questo tipo applica comunque le sue regole e la sua politica delle zone tra le due porte attraversate.
 5. **La porta a cui arriva è accesa.**
-6. **Il dispositivo che raggiunge.** Uno switch o un access point prende la trama se la VLAN può entrare da quella porta, e la ricerca prosegue da lui. Un router con indirizzi sulle porte non porta mai una trama per altri: risponde se l'indirizzo è quello della porta a cui arriva il cavo (uno qualunque dei suoi, quando l'estremità del cavo non è assegnata a nessuna porta), altrimenti la ricerca non passa da lui. Lo stesso vale per un dispositivo finale.
+6. **Il dispositivo che raggiunge.** Uno switch o un access point prende la trama se la VLAN può entrare da quella porta, e la ricerca prosegue da lui. Un router con indirizzi sulle porte non porta mai una trama per altri: risponde se l'indirizzo è quello della porta a cui arriva il cavo (uno qualunque dei suoi, quando l'estremità del cavo non è assegnata a nessuna porta), altrimenti la ricerca non passa da lui. Lo stesso vale per un dispositivo finale. Su una porta di router con [sottointerfacce](../building/vlans.md#router-on-a-stick) è l'etichetta VLAN della trama a dire a quale arriva, e una trama senza etichetta arriva alla porta stessa. La trama viene rifiutata lì quando la porta non ha una sottointerfaccia per la sua etichetta (`R-1 has no sub-interface for VLAN 20 on port 1`), quando quella sottointerfaccia è spenta (`port 1.20 on R-1 is disabled`), o quando la trama non ha etichetta e la porta non ha un indirizzo suo (`port 1 on R-1 has no address for untagged traffic`).
 
 L'estremità di un cavo è assegnata a una porta o a una scheda di rete del suo dispositivo ([le due estremità](../building/cables.md#ends)). Le regole che appartengono a una porta, come il suo stato, la sua VLAN e la sua zona, si applicano solo quando questo è noto. Un'estremità non assegnata viene accettata, e la risposta porta una nota: `link A–B has no port binding…: per-port rules skipped`. Su un firewall con regole la zona di quell'estremità non è nota, quindi lì ciò che nessuna regola permette viene bloccato (il punto 2 del [firewall](#firewall)).
 
@@ -204,6 +204,8 @@ Ping failed (blocked): reply: R-Filiale has no route to 192.168.1.11
   dropped at: R-Filiale
 ```
 
+R-Filiale dice a PC-Filiale-1, il mittente della risposta, che non ha una rotta. A PC-Sede-1 non torna nulla, e il suo ping resta senza risposta ([che cosa vede il mittente](#sender-sees)).
+
 ## Il tempo di un ping {#time}
 
 `ping` stampa quanto è durato lo scambio: `time=0.44ms`. Il tempo non è misurato: si ricava dalle strade che il motore ha trovato, e non cambia mai la risposta. Una linea lenta è lenta, non rotta.
@@ -253,6 +255,177 @@ Reply from 192.168.2.11: hops=8 time=33ms
 
 Un tempo si scrive con due decimali sotto 1 ms (`0.44ms`), con uno fino a 10 ms (`7.4ms`), e intero da lì in su (`40ms`): il terminale scrive in inglese, con il punto. Non varia nulla: ogni risposta di un ping sullo stesso disegno impiega lo stesso tempo.
 
+## Quando un pacchetto viene scartato {#icmp-errors}
+
+Un router vero che non riesce a far proseguire un pacchetto lo dice al mittente, con un messaggio di errore ICMP. Il motore fa lo stesso. Quando ferma un pacchetto, calcola se un router manda un errore, quale, e se l'errore torna fino al mittente.
+
+### Chi manda quale errore {#who-sends}
+
+L'errore lo manda un router o un firewall attraversato dal pacchetto, dall'indirizzo dell'interfaccia da cui il pacchetto è entrato. Gli errori sono tre:
+
+| Errore | Quando il router |
+|---|---|
+| rete irraggiungibile | non ha una strada per far proseguire il pacchetto: nessuna rotta, una rotta il cui prossimo salto non sta in nessuna delle sue reti, oppure un'uscita da una porta spenta, senza cavo, o con la linea caduta (i cavi tagliati, il dispositivo all'altro capo spento, o la porta all'altro capo spenta) |
+| host irraggiungibile | ha una strada, ma il pacchetto non riesce ad attraversare la rete dopo di lui: lì nessuno ha l'indirizzo, della destinazione o del prossimo salto; oppure, più avanti, una porta o un cavo è spento o tagliato, una VLAN non passa, o il dispositivo a cui va il pacchetto è spento |
+| tempo scaduto | è quello dove il pacchetto esaurisce il suo tempo di vita girando in tondo fra i router. Un pacchetto parte con un tempo di vita di 64, ogni router o firewall che lo instrada ne toglie uno, e il router dove arriva a 0 manda l'errore |
+
+Nessun altro ne manda. Non lo fanno uno switch né un access point, e nemmeno un router o un firewall senza indirizzi sulle porte, che lascia soltanto passare il traffico. Il mittente non manda errori a se stesso: un pacchetto che si ferma su di lui, o sulla sua rete prima di qualunque router, è un caso a parte ([che cosa vede il mittente](#sender-sees)). Non si manda mai un errore su un errore.
+
+### La strada del ritorno {#error-way-back}
+
+L'errore è un pacchetto a sé. Va dal router all'indirizzo da cui il router ha visto arrivare il pacchetto, e si segue come una risposta: con le tabelle di instradamento dei dispositivi che incontra, che possono rimandarlo per una strada diversa da quella da cui è venuto il pacchetto.
+
+- Un firewall che ha lasciato passare il pacchetto lascia passare anche il suo errore. Un firewall che non ha visto il pacchetto giudica l'errore come un pacchetto nuovo, un ping per le sue regole, e può scartarlo.
+- Un dispositivo NAT che ha tradotto il pacchetto traduce indietro l'errore, verso il mittente vero. Un errore che parte da un router dietro un [inoltro](../services/nat.md#forwards) esce dal dispositivo che inoltra con l'indirizzo pubblico a cui il mittente aveva mirato, come fanno i dispositivi NAT veri, e il mittente lo vede arrivare da lì.
+- Un errore scartato sulla strada del ritorno è perso. Nessuno viene avvisato.
+
+L'errore va al mittente del pacchetto scartato. Quando a fermarsi è la risposta di un ping, quel mittente è il dispositivo interrogato, e a chi ha fatto il ping non torna nulla, come nell'[esempio della risposta](#flows).
+
+Nella rete «Sede» un inoltro può pubblicare Srv-Interno per il ping all'indirizzo pubblico di FW-Edge, con una regola che lo lascia entrare. Se su SW-Core la porta del server è spenta, Router-Core non riesce a far attraversare al ping la sua ultima rete, e manda host irraggiungibile da 10.0.0.1, la sua porta verso FW-Edge. FW-Edge dà all'errore l'indirizzo a cui PC-Remoto aveva mirato:
+
+```ncl sample=site
+pixelcake> add forward ping from interface 3 to Srv-Interno on FW-Edge
+FW-Edge: forward 2 added — forward ping from interface 3 to 192.168.20.10
+  Srv-Interno → 192.168.20.10
+  from outside it is reached at 203.0.113.1
+  a firewall also needs a rule that lets it in: add rule allow ping from untrust to 192.168.20.10 on FW-Edge
+pixelcake> add rule allow ping from untrust to 192.168.20.10 on FW-Edge
+FW-Edge: rule 2 added — allow ping from untrust to 192.168.20.10
+pixelcake> interface 3 down on SW-Core
+port 3 on SW-Core is now down
+pixelcake> ping 203.0.113.1 from PC-Remoto
+Pinging FW-Edge (203.0.113.1) from PC-Remoto...
+Reply from 203.0.113.1: Destination host unreachable.
+Ping failed (blocked): request: port 3 on SW-Core is disabled
+  dropped at: SW-Core
+  note: 203.0.113.1 is FW-Edge, which forwards ping to Srv-Interno (port forward 2)
+  note: request: Internet is not simulated: traffic assumed to pass
+  note: request: firewall FW-Edge: allowed by rule 2 (allow ping from untrust to 192.168.20.10)
+```
+
+### Che cosa vede il mittente {#sender-sees}
+
+`ping` nel terminale stampa per prima la riga che stamperebbe un programma di ping sul mittente, poi il motivo:
+
+| La prima riga | Che cosa è tornato al mittente |
+|---|---|
+| `Reply from <address>: Destination net unreachable.` | l'errore rete irraggiungibile |
+| `Reply from <address>: Destination host unreachable.` | l'errore host irraggiungibile |
+| `Reply from <address>: TTL expired in transit.` | l'errore tempo scaduto |
+| `Request timed out.` | nulla: la richiesta è arrivata fino a un router, a un firewall o a un simbolo Internet o Cloud, ed è stata scartata lì o più avanti senza un errore, oppure il suo errore si è perso tornando, oppure è stata scartata la risposta |
+| nessuna riga | la richiesta è stata scartata sulla rete del mittente, prima di qualunque router, firewall o simbolo Internet o Cloud: niente gateway, un gateway che nessuno ha, nessuno con quell'indirizzo su quella rete, un gateway che rifiuta la trama sulla sua stessa porta, o uno switch di quella rete che la ferma (una porta spenta, una VLAN, una tempesta). Un computer vero se ne accorge da solo, e il motivo dice quale dei casi è |
+
+L'indirizzo è quello da cui il mittente vede arrivare l'errore: l'interfaccia da cui il pacchetto è entrato nel router, a meno che un dispositivo NAT sulla strada del ritorno l'abbia tradotto.
+
+```ncl sample=office
+pixelcake> interface 1 down on SW-Servers
+port 1 on SW-Servers is now down
+pixelcake> ping Web-01 from PC-1
+Pinging Web-01 (192.168.20.10) from PC-1...
+Reply from 192.168.10.1: Destination host unreachable.
+Ping failed (blocked): request: port 1 on SW-Servers is disabled
+  dropped at: SW-Servers
+pixelcake> interface 1 up on SW-Servers
+port 1 on SW-Servers is now up
+pixelcake> interface 2 down on Router-1
+port 2 on Router-1 is now down
+pixelcake> ping Web-01 from PC-1
+Pinging Web-01 (192.168.20.10) from PC-1...
+Reply from 192.168.10.1: Destination net unreachable.
+Ping failed (blocked): request: port 2 on Router-1 is disabled
+  dropped at: Router-1
+```
+
+Router-1 risponde tutte e due le volte da 192.168.10.1, la sua porta 1, da cui è entrato il ping. La prima volta aveva una strada verso 192.168.20.0/24, ma la porta di Web-01 su SW-Servers era spenta: host irraggiungibile, e il pacchetto si è fermato su SW-Servers. La seconda volta era spenta la sua porta 2, e quella rete era uscita dalla sua tabella: rete irraggiungibile.
+
+Quando il pacchetto gira in tondo, l'errore arriva dal router dove si esaurisce il tempo di vita. Qui una rotta per metà della rete della filiale è più specifica della rete a cui R-Filiale è collegato, quindi R-Filiale rimanda il pacchetto a R-Sede, che lo manda di nuovo a R-Filiale:
+
+```ncl sample=two-sites
+pixelcake> add route 192.168.2.0/25 via 10.0.0.1 on R-Filiale
+R-Filiale: route to 192.168.2.0/25 via 10.0.0.1 added
+pixelcake> ping PC-Filiale-1 from PC-Sede-1
+Pinging PC-Filiale-1 (192.168.2.11) from PC-Sede-1...
+Reply from 10.0.0.2: TTL expired in transit.
+Ping failed (blocked): request: routing loop: the packet comes back to R-Sede
+  dropped at: R-Sede
+```
+
+Il motore ferma il pacchetto la prima volta che torna indietro, su R-Sede, e quello è il motivo. Il tempo di vita invece si esaurisce al sessantaquattresimo router a cui il pacchetto viene consegnato: R-Filiale, che risponde da 10.0.0.2, la sua porta sulla linea principale.
+
+### Scarti che nessuno segnala {#silent-drops}
+
+Tre tipi di scarto non vengono segnalati a nessuno, come nelle reti vere:
+
+- una regola del firewall, la politica delle zone o la lista di accesso di un router: una regola scarta in silenzio, come fa la maggior parte dei firewall se non gli si dice altrimenti ([il firewall](#firewall));
+- il simbolo Internet che rifiuta un indirizzo privato: rappresenta dei router che non sono disegnati, e che non rispondono ([la traduzione degli indirizzi](#nat));
+- una [tempesta di broadcast](../building/spanning-tree.md#storm).
+
+Se il pacchetto è arrivato fino a un router, a un firewall o a un simbolo Internet o Cloud, il mittente vede `Request timed out.`. Una tempesta sugli switch del mittente ferma il pacchetto prima di tutti loro: allora il ping non ha questa riga, solo il motivo ([che cosa vede il mittente](#sender-sees)).
+
+Anche il canvas mostra l'errore. Dopo che il pacchetto si è fermato, l'errore parte dal router che lo manda e torna al mittente, in rosso; quando nessuno lo manda, non torna nulla ([il pannello della simulazione](simulation-panel.md#answer), [la presentazione](presentation.md#ask)). Un errore si manda per qualunque pacchetto, una pagina o un'email come un ping, e il canvas lo mostra per tutti. Nel terminale lo stampano solo `ping` e `traceroute`.
+
+## Traceroute {#traceroute}
+
+`trace` e `traceroute` rispondono a due domande diverse. `trace` segue un pacchetto e dice che cosa gli ha fatto ogni dispositivo, switch compresi: è il motore che spiega la sua risposta. `traceroute`, o `tracert`, mostra quello che un computer della rete può scoprire da solo. Manda dei ping con un tempo di vita di 1, poi di 2, poi di 3, e così via. Per ciascuno, il router dove il tempo di vita si esaurisce risponde tempo scaduto, dall'interfaccia da cui è entrata la sonda, e la riga dà il suo nome, quell'indirizzo e il tempo di andata e ritorno.
+
+```ncl sample=two-sites
+pixelcake> traceroute PC-Filiale-1 from PC-Sede-1
+Traceroute to PC-Filiale-1 (192.168.2.11) from PC-Sede-1, 30 hops max:
+  1  R-Sede (192.168.1.1)  0.14 ms
+  2  R-Filiale (10.0.0.2)  1.1 ms
+  3  PC-Filiale-1 (192.168.2.11)  1.5 ms
+Traceroute complete: destination reached.
+```
+
+Sono elencati solo i dispositivi che tolgono uno al tempo di vita: i router e i firewall con indirizzi sulle porte. Uno switch o un access point no, e nemmeno un router senza indirizzi. Un simbolo Internet o Cloud attraversato dalle sonde è una riga, senza indirizzo e senza tempo: rappresenta i router dei provider, che non sono disegnati. Il tempo della riga di un router è la strada della sonda fino a lui, la strada della sua risposta all'indietro e gli 0,1 ms del mittente ([il tempo di un ping](#time)); la riga della destinazione ha il tempo di un ping. Dietro un dispositivo NAT, l'indirizzo è quello da cui il mittente vede arrivare la risposta ([la strada del ritorno](#error-way-back)).
+
+L'elenco finisce:
+
+- alla destinazione, quando risponde e la sua risposta torna: `Traceroute complete: destination reached.`;
+- su un router che risponde rete irraggiungibile o host irraggiungibile invece di tempo scaduto: la sua riga finisce con `!N` o `!H`;
+- dove la sonda viene scartata e nessuno lo dice, o dove la risposta della destinazione non torna: una riga `* * *`, poi il motivo. Un traceroute vero continua a stampare `* * *` fino al salto 30;
+- quando il pacchetto gira in tondo, appena ogni router del giro ha risposto due volte;
+- al salto 30.
+
+Anche un router la cui risposta si perde tornando è una riga `* * *`: dopo un tempo scaduto l'elenco continua, dopo un irraggiungibile si ferma. Un pacchetto scartato prima di qualunque router non dà nessuna riga, solo il motivo, come un ping non stampa per lui nessuna prima riga.
+
+```ncl continue
+pixelcake> add route 192.168.2.0/25 via 10.0.0.1 on R-Filiale
+R-Filiale: route to 192.168.2.0/25 via 10.0.0.1 added
+pixelcake> traceroute PC-Filiale-1 from PC-Sede-1
+Traceroute to PC-Filiale-1 (192.168.2.11) from PC-Sede-1, 30 hops max:
+  1  R-Sede (192.168.1.1)  0.14 ms
+  2  R-Filiale (10.0.0.2)  1.1 ms
+  3  R-Sede (10.0.0.1)  1.1 ms
+  4  R-Filiale (10.0.0.2)  2.1 ms
+  the packet goes round a loop: the same routers answer again and again
+Traceroute stopped: routing loop: the packet comes back to R-Sede
+```
+
+Nella rete «Sede», l'uscita verso Internet e un firewall che scarta in silenzio:
+
+```ncl sample=site
+pixelcake> traceroute PC-Remoto from PC-Uffici-1
+Traceroute to PC-Remoto (203.0.113.50) from PC-Uffici-1, 30 hops max:
+  1  Router-Core (192.168.10.1)  0.12 ms
+  2  FW-Edge (10.0.0.2)  0.32 ms
+  3  Internet  (routers of the providers, not drawn)
+  4  PC-Remoto (203.0.113.50)  40 ms
+  note: request: firewall FW-Edge: no rule matches, zone policy trust → untrust allowed
+  note: request: Internet is not simulated: traffic assumed to pass
+  note: reply: Internet is not simulated: traffic assumed to pass
+  note: reply: firewall FW-Edge: no rule matches, zone policy untrust → trust allowed (reply to an allowed flow)
+Traceroute complete: destination reached.
+pixelcake> traceroute Srv-Interno from Web-Pubblico
+Traceroute to Srv-Interno (192.168.20.10) from Web-Pubblico, 30 hops max:
+  1  * * *
+    no answer from here on: firewall FW-Edge: no rule matches, zone policy dmz → trust denied
+    (a real traceroute keeps printing * * * up to hop 30)
+Traceroute stopped: firewall FW-Edge: no rule matches, zone policy dmz → trust denied
+```
+
+FW-Edge è il primo router sulla strada da Web-Pubblico, e la sua politica delle zone scarta la sonda prima che se ne guardi il tempo di vita: la prima riga resta senza risposta.
+
 ## I guasti simulati {#failures}
 
 In [presentazione](presentation.md#failures) un dispositivo può essere dato per spento e un cavo per tagliato. Il disegno non cambia: il motore riceve l'elenco dei guasti insieme al disegno, e attraverso quei dispositivi e quei cavi non fa passare nulla.
@@ -294,6 +467,8 @@ Ping failed (blocked): request: PC-1 uses gateway 192.168.10.99, but Router-1 po
   dropped at: PC-1
 ```
 
+Nessuno dei due ping stampa una prima riga per il mittente: tutti e due i pacchetti si sono fermati sulla rete di PC-1, prima di qualunque router ([che cosa vede il mittente](#sender-sees)).
+
 I motivi sono scritti in inglese, in entrambe le lingue dell'interfaccia, e nominano i dispositivi come li nomina il disegno. Questi sono i più frequenti:
 
 | Il motivo dice | Vuol dire |
@@ -303,6 +478,7 @@ I motivi sono scritti in inglese, in entrambe le lingue dell'interfaccia, e nomi
 | `PC-1 uses gateway …, but Router-1 port 1 on its network is …` | il gateway non è l'indirizzo di nessuna porta di router su quella rete |
 | `port 2 on SW-Office is disabled` | la porta è spenta |
 | `VLAN 10 does not leave through port 2 on SW-Office: …` | la VLAN del pacchetto non può uscire da quella porta |
+| `R-1 has no sub-interface for VLAN 20 on port 1` | una trama con l'etichetta di una VLAN è arrivata a una porta di router che per quella VLAN non ha una sottointerfaccia |
 | `firewall FW-Edge: denied by rule 2 (…)` | una regola dice di negare, con il suo numero |
 | `firewall FW-Edge: no rule matches, zone policy dmz → trust denied` | nessuna regola decide, e decidono le zone |
 | `router Router-Core: no rule allows it` | un router ha delle regole, e nessuna permette il pacchetto |
@@ -330,14 +506,16 @@ Il terminale stampa le note sotto la risposta. Il pannello della simulazione mos
 ## Che cosa non è simulato {#not-simulated}
 
 > [!LIMITS]
-> - **Non è un simulatore di pacchetti.** Non ci sono ARP, tabelle MAC, instradamento dinamico (RIP, OSPF, BGP) né ridondanza del gateway: un host ha un gateway per ogni scheda di rete. Le rotte sono quelle scritte.
+> - **Non è un simulatore di pacchetti.** Non ci sono ARP, tabelle MAC, instradamento dinamico (RIP, OSPF, BGP) né ridondanza del gateway: un host ha un gateway per ogni scheda di rete. Le rotte sono quelle scritte. Un computer che sulla sua rete non trova nessuno a cui mandare lo sa solo dal motivo; uno vero si direbbe da solo host irraggiungibile, quando la sua richiesta ARP resta senza risposta.
 > - **Si guarda solo la linea.** Una rotta viene ritirata quando la porta da cui esce è spenta, o quando la sua linea non porta nulla: i cavi sono tagliati, i dispositivi all'altro capo sono spenti, o lì le interfacce sono spente. Un prossimo salto che si spegne dietro uno switch non si vede, come con una rotta statica su un apparato vero, e il pacchetto si perde lì.
-> - **Il tempo è calcolato, non misurato.** Il tempo che stampa `ping` è una somma di valori tipici: il mezzo e la lunghezza di ogni cavo, ogni dispositivo attraversato, le due estremità ([il tempo di un ping](#time)). Non ci sono la banda (la "Banda" è un'etichetta) né il collo di bottiglia, code o congestione, variazioni del ritardo, perdita di pacchetti o timeout: una linea lenta non è mai una linea rotta.
+> - **Tre errori ICMP.** Rete irraggiungibile, host irraggiungibile e tempo scaduto, mandati solo da router e firewall. Non ci sono i redirect, né "fragmentation needed" (un pacchetto non ha una dimensione e un collegamento non ha un MTU), né "administratively prohibited": una regola scarta sempre in silenzio, e non si può impostare perché rifiuti con una risposta. Una regola non può nominare a parte i messaggi di errore: per un firewall un errore è un ping. I router mandano errori senza limiti di frequenza, e ogni pacchetto parte con un tempo di vita di 64.
+> - **Traceroute manda dei ping.** Una sonda per salto, non tre, e niente sonde UDP o TCP. Dopo uno scarto che nessuno segnala stampa `* * *` una volta e si ferma, mentre uno vero continua fino al salto 30. Una sonda scartata da una regola non riceve risposta, nemmeno dal dispositivo dove si esaurisce il suo tempo di vita; gli apparati veri qui non si comportano tutti allo stesso modo.
+> - **Il tempo è calcolato, non misurato.** Il tempo che stampano `ping` e `traceroute` è una somma di valori tipici: il mezzo e la lunghezza di ogni cavo, ogni dispositivo attraversato, le due estremità ([il tempo di un ping](#time)). Non ci sono la banda (la "Banda" è un'etichetta) né il collo di bottiglia, code o congestione, variazioni del ritardo o perdita di pacchetti: una linea lenta non è mai una linea rotta, e `Request timed out.` vuol dire che non è tornato nulla, mai che è tornato tardi.
 > - **Quattro servizi.** Un flusso è ping, web, email o DNS (un download è web per un firewall). Non ci sono porte TCP o UDP, e il traffico indirizzato al firewall stesso non viene filtrato.
 > - **Il NAT è per servizio, non per numero di porta.** Due flussi non si contendono mai una traduzione. Un server raggiunto da dentro al suo indirizzo pubblicato non è trattato a parte, e un dispositivo dietro due livelli di NAT si trova per nome solo attraverso il primo.
 > - **Un'assegnazione DHCP è calcolata, non negoziata.** Niente durata dell'assegnazione, rinnovo o prenotazione, niente relay attraverso un router, e una porta di router non può prendere il proprio indirizzo dal DHCP.
 > - **Il DNS è un solo server, interrogato ogni volta.** Niente secondo server, niente inoltro tra server, niente cache, niente ricerca inversa, niente alias o nomi jolly. I nomi sono per il terminale.
-> - **Le sottointerfacce dei router non sono modellate.** Per passare da una VLAN all'altra serve una porta di router in ciascuna VLAN.
+> - **Le sottointerfacce hanno il numero della loro VLAN, su router e firewall.** `1.10` è la VLAN 10 sulla porta 1, e una trama senza etichetta appartiene all'indirizzo della porta stessa: una porta di router non ha una VLAN nativa, e una sottointerfaccia non può avere un numero suo. Uno switch non instrada tra le sue VLAN (non c'è lo switch di livello 3), e una trama porta al massimo un'etichetta VLAN.
 > - **Internet è un segnaposto.** Il simbolo chiamato Internet trasporta indirizzi pubblici e rifiuta quelli privati; dietro di lui non si simula nulla. Un bilanciatore di carico lascia passare il traffico senza bilanciarlo.
 >
 > Gli stessi limiti, in un posto solo, sono in [che cosa non è simulato](../reference/limits-and-faq.md#not-simulated).

@@ -50,7 +50,7 @@ La risposta è sul canvas, in tre modi.
 - **La spia.** Quando il pacchetto è arrivato in fondo alla sua strada, un dispositivo dice come è finita la domanda: il dispositivo che risponde diventa **verde**, oppure il dispositivo dove la domanda si ferma diventa **rosso**. Quello che risponde è la destinazione.
 - **Il motivo.** Quando la domanda non arriva, un avviso lo dice. Il titolo nomina il tipo di traffico ("Simulazione Ping fallita"; nell'interfaccia inglese, "Ping simulation failed"), e sotto c'è il motivo, come lo dà il motore: `request: firewall FW-Edge: no rule matches, zone policy dmz → trust denied`. Comincia con il tratto che è fallito e nomina il dispositivo, la porta, la rotta o la regola. I motivi sono in inglese in entrambe le lingue; [i motivi e le note](how-the-engine-decides.md#reasons) spiega come leggerli.
 
-Un pacchetto che si ferma non sparisce subito: viaggia fino al dispositivo che lo scarta e resta lì, ed è quel dispositivo a diventare rosso.
+Un pacchetto che si ferma non sparisce subito: viaggia fino al dispositivo che lo scarta. Quando un router manda un [errore](how-the-engine-decides.md#icmp-errors) su quel pacchetto, l'errore parte poi da quel router come un pacchetto rosso, e torna lungo i cavi al dispositivo che aveva mandato il pacchetto: la partenza, oppure la destinazione quando a essere scartata è la risposta. Un errore scartato mentre torna arriva fin dove può. Quando nessuno manda un errore, come quando il pacchetto lo scarta una regola del firewall, non torna nulla: un mittente vero aspetterebbe, e la sua domanda resterebbe senza risposta. Alla fine il dispositivo dove il pacchetto si è fermato diventa rosso.
 
 In due casi non parte nessun pacchetto. Una domanda che si ferma sul mittente stesso, perché è spento o non ha una via d'uscita, rende rosso il mittente e dice perché, senza pacchetto. Una domanda che non si può nemmeno provare, perché un dispositivo non ha un indirizzo o nessun cavo unisce i due, mostra l'avviso e non accende nessuna spia.
 
@@ -70,6 +70,7 @@ La risposta non viene salvata nel progetto. Compare nell'immagine se [esporti l'
 
 > [!LIMITS]
 > - Il pannello mostra il motivo per cui il pacchetto si ferma, e nulla delle note di una risposta che arriva (un firewall che ha permesso, una rotta di riserva presa, un indirizzo tradotto). Sono nel terminale e nella presentazione.
+> - Il pannello non dice quale errore è tornato: il pacchetto rosso ne mostra la strada. Lo nominano `ping` nel terminale e il «Percorso» della presentazione.
 > - I dispositivi si scelgono dagli elenchi, mai scrivendo un nome o un indirizzo in un campo: un nome che il DNS risolverebbe è una domanda per il terminale.
 > - Una domanda alla volta, e un pacchetto solo sul canvas.
 > - «Download di un file (FTP)» è una richiesta e una risposta come una pagina web: non c'è nessun file, nessuna dimensione, nessun tempo di trasferimento.

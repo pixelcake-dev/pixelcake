@@ -39,7 +39,7 @@ The ports of a switch have no address: a switch has one of its own, for being ma
 - it is the **gateway of the devices cabled there**: they write it in their “Gateway”;
 - its network is **connected** to the router: a packet for it is delivered without a route.
 
-Router-1, in the office sample, has two ports, one in each network. A port with no address is not in any network; a router whose ports have none still lets traffic through, with a note that the gateway and the routing were not verified, so that drawings made without addresses go on working. Several VLANs on one switch are several networks, and a router needs a port in each ([VLANs](vlans.md#between-vlans)). A network behind another router is reached with a route ([Routes](../services/routes.md#static)).
+Router-1, in the office sample, has two ports, one in each network. A port with no address is not in any network; a router whose ports have none still lets traffic through, with a note that the gateway and the routing were not verified, so that drawings made without addresses go on working. Several VLANs on one switch are several networks, and a router needs an address in each: a port in each VLAN, or one port on a trunk with a sub-interface for each VLAN, each with its own address ([VLANs](vlans.md#between-vlans), [the router on a stick](vlans.md#router-on-a-stick)). A network behind another router is reached with a route ([Routes](../services/routes.md#static)).
 
 ## The gateway {#gateway}
 
@@ -100,6 +100,8 @@ Reply from 192.168.10.1: Destination host unreachable.
 Ping failed (blocked): request: PC-2 (192.168.20.77) does not answer on the network of Router-1
   dropped at: Router-1
 ```
+
+Router-1 tells PC-1 so, with the error host unreachable from 192.168.10.1, its port on the network of PC-1 ([when a packet is dropped](../asking/how-the-engine-decides.md#icmp-errors)). In the cases above no router took the packet in: PC-1 finds out by itself, and the ping prints no such line.
 
 None of these is refused when you type it. The window checks that an address is four numbers from 0 to 255, that a mask is a mask, and that a mask comes with an address ([Ports and network cards](ports-and-cards.md#problems)); it does not check that a gateway is in the network of the card, or that an address belongs to the network of the cable it is on. That is what asking the network is for: a `ping`, or a `trace`, says where the packet stopped and why. An address that another device has too is not refused either, but it is marked at once ([below](#conflicts)).
 
@@ -162,6 +164,6 @@ Each sample network brings its own settings: the company, for example, starts ne
 
 > [!LIMITS]
 > - Only IPv4. There is no IPv6.
-> - A port or a card has one address. A second address on the same interface, a sub-interface, and an address that moves between devices (VRRP, HSRP) are not modelled.
+> - A port or a card has one address. A second address on the same interface, and an address that moves between devices (VRRP, HSRP), are not modelled. A port of a router or a firewall can have sub-interfaces, one for each VLAN, each with one address of its own.
 > - There is no ARP. A conflict is found in the drawing, not in the traffic: which of the two devices would answer is not worked out, and a gateway that is in conflict is not noticed by the packets that only pass through it. Two interfaces of one device with the same address are not taken for a conflict.
 > - A gateway is only looked at when a packet needs it: the board accepts one that is nowhere near the network of its card.

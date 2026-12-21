@@ -22,11 +22,13 @@ When a cable is made, each end takes the first free interface of its device: the
 
 To see or change an end, right click the cable and choose “Edit link”. The window is titled with the two devices, and under “Interfaces” has one list for each end, titled "Interface on" and the name of the device ("Interface on PC-1"). A card or port that another cable already uses is in the list and cannot be chosen; one that is switched off is marked. An end with no interface says “Not assigned”: that is a device with no free port or card, or with none at all.
 
+The lists hold ports and cards only. A [sub-interface](ports-and-cards.md#subinterfaces) of a router port is never the end of a cable: it uses the cable of its port, and the frames of its VLAN travel on that cable with their tag.
+
 What an end is attached to decides what the engine can check on it:
 
 - a port that is off, or a card that is off, stops the packet there, and the reason names it;
-- the VLAN of a port on a switch is the VLAN the packet is in on that cable ([VLANs](vlans.md));
-- the address of a router port, and the gateway that goes with it, are checked against what the sender uses ([Addresses and gateways](addresses.md#gateway));
+- the VLAN settings of a switch port decide which VLAN the packet is in on that cable: an access port puts it in its VLAN, a trunk carries the VLANs of its list with their tag and its native VLAN without one ([VLANs](vlans.md#access-and-trunk));
+- the address of a router port, or of its sub-interface for the VLAN of the frame, and the gateway that goes with it, are checked against what the sender uses ([Addresses and gateways](addresses.md#gateway));
 - the security zone of a firewall port decides which policy applies ([Firewall](../services/firewall.md#zones)).
 
 An end that is **not attached** has none of this. The engine lets the packet through that end, skips the rules of the port, and writes a note on the answer: `link Router-Core–FW-Edge has no port binding on FW-Edge: per-port rules skipped`, or, when it is a router, that the gateway was not verified. On a firewall with rules, what comes in by such an end is blocked unless a rule allows it ([below](#firewall)). The window says the same under the lists: “Port state, security zone and gateway are checked only on the ends assigned to an interface.” A project that is opened gives each end that has none the first free interface again, with the one exception below.
@@ -65,7 +67,7 @@ The same window, “Edit link”, sets how the cable looks:
 - “Custom label”: another text, written under it. The samples use it for names such as `VLAN 10` and `Trunk 10, 20`.
 - “Custom colour (optional)”: it overrides the colour of the type.
 
-Press “Save” to keep the changes. **These four change what is drawn and nothing else.** The engine does not read the type, the bandwidth, the label or the colour: a cable labelled `VLAN 10` carries VLAN 10 only if the ports at its ends are in VLAN 10. [Templates](templates.md#built-in) says how to make a link type of your own.
+Press “Save” to keep the changes. **These four change what is drawn and nothing else.** The engine does not read the type, the bandwidth, the label or the colour: a cable labelled `VLAN 10` carries VLAN 10 only if the ports at its ends carry VLAN 10. [Templates](templates.md#built-in) says how to make a link type of your own.
 
 ## The time a packet takes {#delay}
 
@@ -113,4 +115,4 @@ The commands are in [Devices and addresses](../terminal/devices-and-addresses.md
 > - There is no queue, no congestion, no jitter and no loss: every ping of a drawing takes the same time. The times of the media are typical values, not measured ones.
 > - A cable has no failure of its own: it can be cut only in presentation mode, as a simulated failure.
 > - Nothing stops a cable between two end devices, or from a device to itself. The engine follows what is drawn and then says why a packet cannot cross an end device.
-> - A port can have one cable. A device with more cables than ports has the extra ends unattached.
+> - A port can have one cable, and its sub-interfaces share it. A device with more cables than ports has the extra ends unattached.

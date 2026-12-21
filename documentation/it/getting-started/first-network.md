@@ -110,7 +110,7 @@ Browse failed (blocked): HTTP request: firewall Firewall-1: no rule allows it, a
   dropped at: Firewall-1
 ```
 
-Le due note sotto la prima risposta dicono che nessuna porta del firewall è in una zona di sicurezza, quindi decidono solo le regole. Il motivo della seconda risposta è quello che mostrava l'avviso.
+Le due note sotto la prima risposta dicono che nessuna porta del firewall è in una zona di sicurezza, quindi decidono solo le regole. La seconda risposta comincia con ciò che vede PC-1 stesso, `Request timed out.`: un firewall che scarta un pacchetto per una regola non lo dice a nessuno ([scarti che nessuno segnala](../asking/how-the-engine-decides.md#silent-drops)). Il motivo sotto è quello che mostrava l'avviso.
 
 La regola porta con sé anche un'altra cosa, e `add rule` lo dice nelle sue ultime righe: un firewall che ha una regola, e non conosce le zone di un passaggio, blocca ciò che nessuna regola permette, come un router con una lista di accesso. Firewall-1 non ha zone, quindi anche la pagina che PC-1 chiede a Server-1 si ferma lì: nessuna regola la permette. Una regola che la permette, sopra o sotto la prima, la riapre; e così mettere le due porte in una zona, in modo che decida la politica delle zone ([Zone e regole del firewall](../services/firewall.md#zones)).
 

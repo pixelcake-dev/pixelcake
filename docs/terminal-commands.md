@@ -882,9 +882,11 @@ pixelcake> interface 3 ip 10.0.0.1/30 on Router-1
 pixelcake> interface 1 ip 10.0.0.2/30 on Router-2
 pixelcake> interface 2 ip 192.168.30.1/24 on Router-2
 pixelcake> ping Branch-PC from PC-1
+Reply from 192.168.10.1: Destination net unreachable.
 Ping failed (blocked): request: Router-1 has no route to 192.168.30.11
 pixelcake> add route 192.168.30.0/24 via 10.0.0.2 on Router-1
 pixelcake> ping Branch-PC from PC-1
+Request timed out.
 Ping failed (blocked): reply: Router-2 has no route to 192.168.10.11
 pixelcake> add route default via Router-1 on Router-2
 Router-2: route to default via 10.0.0.1 added
@@ -913,6 +915,7 @@ pixelcake> browse Web-01 from Ext
   ✓ HTTP response: Web-01 → Ext
 Page received from Web-01
 pixelcake> ping Web-01 from Ext
+Request timed out.
 Ping failed (blocked): request: firewall FW-1: no rule matches, zone policy untrust → trust denied
 ```
 
@@ -1056,10 +1059,12 @@ Browsing Customer-Portal (203.0.113.1) from Remote-Customer...
 Page received from Customer-Portal
   note: HTTP request: Customer-Portal is behind NAT: reached at 203.0.113.1, where FW-Edge publishes it (port forward 1)
 pixelcake> ping Customer-Portal from Remote-Customer
+Request timed out.
 Ping failed (blocked): request: Internet does not carry private addresses: 172.16.0.10 is not reachable from outside: no port forward publishes it for ping
 pixelcake> interface 3 nat off on FW-Edge
 port 3 on FW-Edge no longer does NAT: what leaves by it keeps its own address
 pixelcake> ping Remote-Customer from PC-Sales
+Request timed out.
 Ping failed (blocked): request: Internet does not carry private addresses: 192.168.10.12 has to be translated before it goes out, and NAT is off on port 3 on FW-Edge
 pixelcake> interface 3 nat on FW-Edge
 port 3 on FW-Edge now does NAT: what leaves by it takes the address 203.0.113.1
@@ -1147,8 +1152,11 @@ and the layer-3 switch with VLAN interfaces. Of ICMP: errors other than net
 unreachable, host unreachable and time exceeded (no redirects, no "packet too
 big"), the rate limits routers put on them, a time to live other than 64, and
 the answer of a router that is not on the way back (a traceroute is ICMP
-only: no UDP probes, no TCP). A real traceroute keeps printing `* * *` up to
-hop 30; ours stops at the first. Of time: bandwidth
+only: no UDP probes, no TCP). A real traceroute goes on printing `* * *` up
+to hop 30; ours prints it once and stops where the probe, or the reply of the
+destination, is dropped and no error comes back. A router whose time exceeded
+is lost on its way back gives a line of `* * *` too, but the list goes on.
+Of time: bandwidth
 (a link has a delay, not a speed: a large download takes as long as a ping),
 queues and congestion, jitter and loss; the times of the media and of the
 devices are typical values, not measured ones.

@@ -26,7 +26,7 @@ The names are those of the templates, and they are the same in both languages. W
 
 - **The drawing is what tells one kind from another.** A web server and a mail server differ in the symbol on them, and in what the engine does with them: a Mail Server is the one an email goes through, and a server of any kind can answer for names (its “DNS” tab) or hand out addresses (its “DHCP” tab). The page [Templates](templates.md) says how a kind is made.
 - **A Cloud stands for what is outside.** A Cloud named Internet is the public Internet: it does not carry private addresses, and a drawing that crosses it needs NAT. Any other Cloud is taken to carry whatever is sent across it.
-- **Routers and firewalls are the only devices that route.** A switch, an access point or a cabled PC never joins two networks; that takes a router or a firewall with a port in each ([Addresses and gateways](addresses.md#router-ports)).
+- **Routers and firewalls are the only devices that route.** A switch, an access point or a cabled PC never joins two networks; that takes a router or a firewall with an address in each: on a port in each, or on one port with a sub-interface for each VLAN ([Addresses and gateways](addresses.md#router-ports), [VLANs](vlans.md#router-on-a-stick)).
 
 ## Adding a device {#add}
 

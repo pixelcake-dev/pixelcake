@@ -98,7 +98,7 @@ I nomi dei campi sono quelli del formato, in inglese, anche quando l'interfaccia
 
 | Campo | Che cosa contiene |
 |---|---|
-| `format`, `version` | `"pixelcake-project"` e la versione del formato, oggi `1`. |
+| `format`, `version` | `"pixelcake-project"` e la versione del formato: `1`, oppure `2` quando il disegno usa sottointerfacce, una VLAN nativa o un inoltro verso una VLAN ([più avanti](#versions)). |
 | `name`, `description`, `savedAt` | Il nome del progetto, un testo libero e l'ora del salvataggio (UTC). |
 | `settings` | Le impostazioni di rete del progetto: la rete e la maschera da cui partono i dispositivi nuovi, il gateway, il server DNS predefinito, come viaggia la posta (`emailMode`) e i nomi delle VLAN (`vlans`: un numero e un nome ciascuna). |
 | `activeCanvasId`, `canvases` | Il canvas che si vede all'apertura del file, e tutti i canvas, nell'ordine in cui li elenca l'Explorer. |
@@ -108,7 +108,7 @@ Un canvas contiene:
 
 | Campo | Che cosa contiene |
 |---|---|
-| `devices` | Ogni dispositivo: tipo, template, nome, indirizzi, posizione, note, le sue porte o schede di rete con VLAN, zone, NAT e intervalli DHCP, rotte statiche, regole del firewall, inoltri e record DNS. |
+| `devices` | Ogni dispositivo: tipo, template, nome, indirizzi, posizione, note, le sue porte o schede di rete con VLAN, sottointerfacce, zone, NAT e intervalli DHCP ([più avanti](#ports)), rotte statiche, regole del firewall, inoltri e record DNS. |
 | `connections` | Le connessioni: i due dispositivi e, a ciascuna estremità, la porta o la scheda di rete a cui è collegato il cavo; tipo, banda, etichetta, colore, VLAN; il mezzo, la lunghezza e il ritardo del suo cavo, quando sono stati impostati. |
 | `areas` | I riquadri disegnati dietro i gruppi di dispositivi: etichetta, colore, posizione e dimensioni. Assente quando il canvas non ne ha. |
 | `marks` | Gli appunti del canvas, scritti in modalità appunti: vedi [più avanti](#marks). Assente quando non ce ne sono. |
@@ -116,6 +116,51 @@ Un canvas contiene:
 | `deviceCounter`, `connectionCounter` | I numeri che avranno il prossimo dispositivo e la prossima connessione, perché uno nuovo non prenda mai l'ID di un altro. |
 
 Due cose non si scrivono mai, perché si ricavano dal disegno: l'indirizzo che una scheda riceve dal DHCP e l'indirizzo che corrisponde a un nome. Il motore le ricalcola ogni volta.
+
+### Porte e sottointerfacce {#ports}
+
+Una porta contiene ciò che mostra la sua finestra, con i nomi del formato: `id`, `name`, `enabled`, `speed`, `vlan` (un numero per una porta di accesso, un elenco per un trunk), `portType`, `poe`, `description`, `ip`, `subnet`, `nat`, `dhcpServer`, `securityZone` e `ips`, ognuno solo quando è impostato. Due campi sono arrivati con la versione 2:
+
+- `nativeVlan`: la [VLAN nativa](../building/vlans.md#native-vlan) del trunk di uno switch, un numero da 1 a 4094. Si scrive quando è impostata; la finestra e il terminale non la impostano mai a 1. Un trunk che non ce l'ha ha come VLAN nativa la 1.
+- `subinterfaces`: le [sottointerfacce](../building/ports-and-cards.md#subinterfaces) di una porta di router o di firewall, un oggetto ciascuna, nell'ordine della finestra. Ognuna ha `vlan`, da 1 a 4094 e usata una sola volta su una porta, che è anche il suo numero: la VLAN 10 sulla porta 1 è la porta 1.10. Quando sono impostati ha anche `enabled` (`false` la spegne; è accesa quando il campo manca), `ip`, `subnet`, `nat`, `dhcpServer`, `securityZone` e `description`. Su un dispositivo che non è un router o un firewall l'elenco resta nel file ed è ignorato.
+
+La porta 1 di R-1 nel router on a stick di [VLAN](../building/vlans.md#router-on-a-stick) ha un indirizzo suo, per ciò che arriva senza etichetta, e tre sottointerfacce; la prima assegna indirizzi:
+
+```json
+{
+  "id": 1,
+  "name": "Trunk to SW-1",
+  "enabled": true,
+  "speed": "auto",
+  "portType": "lan",
+  "ip": "192.168.1.1",
+  "subnet": "255.255.255.0",
+  "subinterfaces": [
+    {
+      "vlan": 10,
+      "ip": "192.168.10.1",
+      "subnet": "255.255.255.0",
+      "dhcpServer": {
+        "start": "192.168.10.100",
+        "end": "192.168.10.199",
+        "gateway": "192.168.10.1"
+      }
+    },
+    {
+      "vlan": 20,
+      "ip": "192.168.20.1",
+      "subnet": "255.255.255.0"
+    },
+    {
+      "vlan": 30,
+      "ip": "192.168.30.1",
+      "subnet": "255.255.255.0"
+    }
+  ]
+}
+```
+
+Anche un inoltro può nominare una VLAN. I suoi campi sono `id`, `service`, `port`, `vlan`, `to`, `enabled` e `description`; con `vlan` accanto a `port`, l'indirizzo che pubblica è quello della sottointerfaccia di quella VLAN sulla porta ([Inoltri](../services/nat.md#forwards)).
 
 ### Gli appunti {#marks}
 
@@ -151,7 +196,7 @@ Anche quello che si scrive durante una presentazione è nel file: è lo stesso f
 | `Il file non è un JSON valido.` | Il testo non è JSON. |
 | `Il file non è un progetto PixelCake (campo "format" mancante o non riconosciuto).` | `format` manca o non è `"pixelcake-project"`. |
 | `Il file indica una versione del formato non valida.` | `version` non è un numero intero da 1 in su. |
-| `Il file è stato creato con una versione più recente di PixelCake (formato 2): aggiorna l'applicazione per aprirlo.` | `version` è più alta di quella che l'app conosce. |
+| `Il file è stato creato con una versione più recente di PixelCake (formato 3): aggiorna l'applicazione per aprirlo.` | `version` è più alta di quella che l'app conosce, cioè 2. |
 | `Il progetto non contiene nessun canvas.` | `canvases` manca o è vuoto. |
 | `Il canvas n. 2 del file non è valido.` | Un canvas non è un oggetto. |
 | `Canvas «Nome»: manca l'elenco dei dispositivi ("devices").` | Un canvas non ha `devices`, oppure non ha `connections` (`manca l'elenco delle connessioni ("connections")`). |
@@ -167,7 +212,7 @@ Anche quello che si scrive durante una presentazione è nel file: è lo stesso f
 - `Canvas «Nome»: vista mancante o non valida, riportata alla posizione iniziale.` e `contatori degli ID mancanti o troppo bassi, ricalcolati.`
 - `1 template personalizzato non valido ignorato.`
 
-Lo stesso vale per le parti più piccole: una rotta, una regola, un inoltro o un record DNS senza ciò che serve viene lasciato fuori e gli altri tengono il loro ordine; un intervallo DHCP senza il primo o l'ultimo indirizzo viene lasciato fuori; un elenco di nomi di VLAN non valido viene ignorato.
+Lo stesso vale per le parti più piccole: una rotta, una regola, un inoltro o un record DNS senza ciò che serve viene lasciato fuori e gli altri tengono il loro ordine; un intervallo DHCP senza il primo o l'ultimo indirizzo viene lasciato fuori; un elenco di nomi di VLAN non valido viene ignorato. Una sottointerfaccia il cui `vlan` non è un numero da 1 a 4094, o ripete la VLAN di una precedente sulla stessa porta, viene lasciata fuori, e così un `nativeVlan` che non è una VLAN. Un inoltro il cui `vlan` non è una VLAN viene lasciato fuori tutto: senza la sua VLAN pubblicherebbe la porta stessa. In ciascuno di questi casi il dispositivo conta fra i dispositivi incompleti corretti.
 
 **Corretto senza avvisi.** I file scritti da versioni precedenti, o a mano, continuano a funzionare perché alcune cose vengono normalizzate in silenzio quando il file si apre:
 
@@ -180,7 +225,9 @@ Un template salvato prima che esistessero i disegni dei dispositivi ha in `icon`
 
 ## Versioni {#versions}
 
-`version` aumenta solo quando un programma che conosce la versione precedente non potrebbe più leggere il file correttamente. Un nuovo campo facoltativo non la fa aumentare: il file di oggi è la versione 1, e lo erano anche quelli scritti prima che esistessero riquadri, DHCP e DNS, che semplicemente non hanno quei campi. Un'app più vecchia rifiuta un file più nuovo invece di leggerlo male, con il messaggio qui sopra.
+`version` aumenta solo quando un programma che conosce la versione precedente non potrebbe più leggere il file correttamente. Un nuovo campo facoltativo non la fa aumentare: i file scritti prima che esistessero riquadri, DHCP e DNS sono la versione 1, e non hanno quei campi. Un'app più vecchia rifiuta un file più nuovo invece di leggerlo male, con il messaggio qui sopra.
+
+La versione 2 aggiunge le sottointerfacce, la VLAN nativa di un trunk e il `vlan` di un inoltro: un'app che conosce solo la versione 1 leggerebbe un disegno così perdendo le sue VLAN. Per questo un file si scrive come versione 2 solo quando una porta ha almeno una sottointerfaccia, un trunk ha una VLAN nativa diversa da 1, o un inoltro ha un `vlan`. Ogni altro progetto si scrive ancora come versione 1, e un'app della versione 0.9.5 o precedente lo apre. Quella stessa app rifiuta un file della versione 2 con il messaggio qui sopra, `(formato 2)`. L'app legge entrambe le versioni, e la versione segue il disegno: un progetto che smette di usare questi campi torna alla versione 1 al salvataggio successivo.
 
 I campi che la specifica non elenca si conservano su dispositivi, porte, schede, connessioni e template quando un file viene aperto e salvato di nuovo; al livello più alto, in un canvas, nelle impostazioni e su un riquadro no.
 
@@ -188,4 +235,4 @@ I campi che la specifica non elenca si conservano su dispositivi, porte, schede,
 > - Il file contiene il progetto, non la cronologia: i passi da annullare restano nella pagina, e un file salvato è lo stato intero, non un elenco di modifiche.
 > - Due schede del browser aperte sullo stesso progetto non vedono le modifiche l'una dell'altra: vince l'ultima che scrive. Il file è aggiornato solo all'ultimo salvataggio.
 > - I guasti simulati appartengono a una presentazione e non sono nel file.
-> - Il formato è proprio di PixelCake. [L'esportazione in YAML](yaml.md) è la via per passare la rete ad altri strumenti; non contiene le posizioni, i riquadri né le impostazioni.
+> - Il formato è proprio di PixelCake. [L'esportazione in YAML](yaml.md) è la via per passare la rete ad altri strumenti. Porta i dispositivi con le loro posizioni, le connessioni e i riquadri di un canvas. Lascia fuori le impostazioni del progetto (la rete e la maschera da cui partono i dispositivi nuovi, il gateway, il server DNS predefinito, come viaggia la posta, i nomi delle VLAN), i template personalizzati, gli appunti, il colore di una connessione, il lato del dispositivo da cui parte un cavo, la vista e gli altri canvas.

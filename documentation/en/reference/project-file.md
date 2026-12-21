@@ -98,7 +98,7 @@ In the file the boards are called `canvases`: it is the name the format has alwa
 
 | Field | What it holds |
 |---|---|
-| `format`, `version` | `"pixelcake-project"` and the version of the format, now `1`. |
+| `format`, `version` | `"pixelcake-project"` and the version of the format: `1`, or `2` when the drawing uses sub-interfaces, a native VLAN or a port forward to a VLAN ([below](#versions)). |
 | `name`, `description`, `savedAt` | The name of the project, a free text, and the time of the save (UTC). |
 | `settings` | The network settings of the project: the network and mask new devices start from, the gateway, the default DNS server, how email is routed (`emailMode`), and the names of the VLANs (`vlans`: a number and a name each). |
 | `activeCanvasId`, `canvases` | The board shown when the file is opened, and every board, in the order they are listed in the Explorer. |
@@ -108,7 +108,7 @@ A board holds:
 
 | Field | What it holds |
 |---|---|
-| `devices` | Each device: type, template, name, addresses, position, notes, its ports or network cards with their VLANs, zones, NAT and DHCP pools, static routes, firewall rules, port forwards and DNS records. |
+| `devices` | Each device: type, template, name, addresses, position, notes, its ports or network cards with their VLANs, sub-interfaces, zones, NAT and DHCP pools ([below](#ports)), static routes, firewall rules, port forwards and DNS records. |
 | `connections` | The links: the two devices and, at each end, the port or the network card the cable is attached to; type, bandwidth, label, colour, VLANs; the medium, the length and the delay of its cable, when they were set. |
 | `areas` | The areas drawn behind groups of devices: label, colour, position and size. Left out when a board has none. |
 | `marks` | The annotations of the board, written in annotation mode: see [below](#marks). Left out when there are none. |
@@ -116,6 +116,51 @@ A board holds:
 | `deviceCounter`, `connectionCounter` | The numbers the next device and the next link are given, so that a new one never takes the id of another. |
 
 Two things are never written because they follow from the drawing: the address a card is leased by DHCP, and the address a name resolves to. The engine works them out again every time.
+
+### Ports and sub-interfaces {#ports}
+
+A port holds what its window shows, under the names of the format: `id`, `name`, `enabled`, `speed`, `vlan` (one number for an access port, a list for a trunk), `portType`, `poe`, `description`, `ip`, `subnet`, `nat`, `dhcpServer`, `securityZone` and `ips`, each one only when it is set. Two fields came with version 2:
+
+- `nativeVlan`: the [native VLAN](../building/vlans.md#native-vlan) of a switch trunk, a number from 1 to 4094. It is written when it is set; the window and the terminal never set it to 1. A trunk without it has VLAN 1 as its native VLAN.
+- `subinterfaces`: the [sub-interfaces](../building/ports-and-cards.md#subinterfaces) of a router or firewall port, one object each, in the order of the window. Each has `vlan`, from 1 to 4094 and used once on a port, which is also its number: VLAN 10 on port 1 is port 1.10. When they are set it also has `enabled` (`false` switches it off; it is on when the field is missing), `ip`, `subnet`, `nat`, `dhcpServer`, `securityZone` and `description`. On a device that is not a router or a firewall the list is kept and ignored.
+
+Port 1 of R-1 in the router on a stick of [VLANs](../building/vlans.md#router-on-a-stick) has its own address, for what arrives without a tag, and three sub-interfaces; the first hands out addresses:
+
+```json
+{
+  "id": 1,
+  "name": "Trunk to SW-1",
+  "enabled": true,
+  "speed": "auto",
+  "portType": "lan",
+  "ip": "192.168.1.1",
+  "subnet": "255.255.255.0",
+  "subinterfaces": [
+    {
+      "vlan": 10,
+      "ip": "192.168.10.1",
+      "subnet": "255.255.255.0",
+      "dhcpServer": {
+        "start": "192.168.10.100",
+        "end": "192.168.10.199",
+        "gateway": "192.168.10.1"
+      }
+    },
+    {
+      "vlan": 20,
+      "ip": "192.168.20.1",
+      "subnet": "255.255.255.0"
+    },
+    {
+      "vlan": 30,
+      "ip": "192.168.30.1",
+      "subnet": "255.255.255.0"
+    }
+  ]
+}
+```
+
+A port forward can name a VLAN as well. Its fields are `id`, `service`, `port`, `vlan`, `to`, `enabled` and `description`; with `vlan` next to `port`, the address it publishes is the one of the sub-interface of that VLAN on the port ([Port forwards](../services/nat.md#forwards)).
 
 ### The annotations {#marks}
 
@@ -151,7 +196,7 @@ What is written during a presentation is in the file too: it is the same sheet. 
 | `The file is not valid JSON.` | The text is not JSON. |
 | `The file is not a PixelCake project (the "format" field is missing or not recognised).` | `format` is missing, or is not `"pixelcake-project"`. |
 | `The file states a format version that is not valid.` | `version` is not a whole number from 1 up. |
-| `The file was made with a newer version of PixelCake (format 2): update the app to open it.` | `version` is higher than the one the app knows. |
+| `The file was made with a newer version of PixelCake (format 3): update the app to open it.` | `version` is higher than the one the app knows, which is 2. |
 | `The project has no boards.` | `canvases` is missing or empty. |
 | `Board 2 in the file is not valid.` | A board is not an object. |
 | `Board “Name”: the list of devices ("devices") is missing.` | A board has no `devices`, or no `connections` (`the list of links ("connections") is missing`). |
@@ -167,7 +212,7 @@ What is written during a presentation is in the file too: it is the same sheet. 
 - `Board “Name”: view missing or not valid, reset to the starting position.` and `ID counters missing or too low, recalculated.`
 - `1 invalid custom template ignored.`
 
-The same goes for the smaller parts: a route, a rule, a port forward or a DNS record without what it needs is left out and the others keep their order; a DHCP pool without a first or last address is left out; a list of VLAN names that is not valid is ignored.
+The same goes for the smaller parts: a route, a rule, a port forward or a DNS record without what it needs is left out and the others keep their order; a DHCP pool without a first or last address is left out; a list of VLAN names that is not valid is ignored. A sub-interface whose `vlan` is not a number from 1 to 4094, or repeats the VLAN of an earlier one on its port, is left out, and so is a `nativeVlan` that is not a VLAN. A port forward whose `vlan` is not a VLAN is left out whole: without its VLAN it would publish the port itself. Each of these counts its device among the incomplete devices repaired.
 
 **Put right without a word.** Files written by earlier versions, or by hand, keep working because a few things are normalised on the way in, silently:
 
@@ -180,7 +225,9 @@ A template saved before the drawings of the devices existed has the name of an i
 
 ## Versions {#versions}
 
-`version` is raised only when a program that knows the previous version could no longer read the file correctly. A new optional field does not raise it: the file of today is version 1, and so were the files written before areas, DHCP and DNS existed, which simply lack those fields. An older app refuses a newer file instead of misreading it, with the message above.
+`version` is raised only when a program that knows the previous version could no longer read the file correctly. A new optional field does not raise it: the files written before areas, DHCP and DNS existed are version 1, and lack those fields. An older app refuses a newer file instead of misreading it, with the message above.
+
+Version 2 adds the sub-interfaces, the native VLAN of a trunk and the `vlan` of a port forward: an app that knows only version 1 would read such a drawing with its VLANs lost. So a file is written as version 2 only when a port has at least one sub-interface, a trunk has a native VLAN other than 1, or a port forward has a `vlan`. Any other project is still written as version 1, and an app of version 0.9.5 or earlier opens it. That app refuses a version 2 file with the message above, `(format 2)`. The app reads both versions, and the version follows the drawing: a project that stops using these fields is written as version 1 again at the next save.
 
 Fields the specification does not list are kept on devices, ports, cards, links and templates when a file is opened and saved again; at the top level, in a board, in the settings and on an area they are not.
 
@@ -188,4 +235,4 @@ Fields the specification does not list are kept on devices, ports, cards, links 
 > - The file holds the project, not the history: the steps of undo stay in the page, and a file saved is the whole state, not a list of changes.
 > - Two browser tabs open on the same project do not see each other's changes: the last one to write wins. The file is only as new as its last save.
 > - Simulated failures belong to a presentation and are not in the file.
-> - The format is PixelCake's own. [The YAML export](yaml.md) is the way to hand the network to other tools; it does not carry the positions, the areas or the settings.
+> - The format is PixelCake's own. [The YAML export](yaml.md) is the way to hand the network to other tools. It carries the devices with their positions, the links and the areas of one board. It leaves out the settings of the project (the network and mask new devices start from, the gateway, the default DNS server, how email is routed, the names of the VLANs), the custom templates, the annotations, the colour of a link, the side of a device a cable leaves from, the view, and the other boards.

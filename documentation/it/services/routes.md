@@ -10,7 +10,7 @@ Un router decide dove mandare un pacchetto cercando la destinazione in una tabel
 
 Ogni router e ogni firewall ha una tabella di instradamento, e il motore la legge ogni volta che un pacchetto ci passa. Ce l'ha anche un PC, ma non ci si possono scrivere rotte: le sue righe sono la rete e il gateway di ciascuna delle sue schede di rete ([Indirizzi e gateway](../building/addresses.md#end-devices)), e `show routes` le stampa. Le righe sono di tre tipi:
 
-- **collegata**: una rete in cui sta una porta del dispositivo. Non serve scriverla: basta dare un indirizzo alla porta ([Le porte di un router](../building/addresses.md#router-ports)).
+- **collegata**: una rete in cui sta una porta o una sottointerfaccia del dispositivo. Non serve scriverla: basta dare un indirizzo alla porta ([Le porte di un router](../building/addresses.md#router-ports)).
 - **statica**: una rotta scritta da te, con una rete e un prossimo salto.
 - **predefinita**: la rotta per tutti gli indirizzi che nessun'altra riga contiene.
 
@@ -39,7 +39,7 @@ Le prime tre righe sono reti collegate, ciascuna con la porta da cui si raggiung
 
 Una rotta statica è una rete e un prossimo salto: l'indirizzo del router che sta più vicino a quella rete. Nella finestra del router, nella scheda «Rotte», premi «Aggiungi rotta» sotto «Rotte statiche». Scrivi la rete con la sua maschera in «Rete di destinazione», per esempio `192.168.2.0/24`, l'indirizzo in «Prossimo salto» e, se vuoi un promemoria, una «Nota». Non cambia nulla finché non premi «Salva». Una riga lasciata vuota non viene salvata, e una destinazione che non è una rete viene rifiutata: scrivila come `192.168.30.0/24`, oppure come `default`.
 
-Il prossimo salto deve stare in una rete a cui il router è collegato. Se non ci sta, la riga resta nella tabella, segnata come non utilizzabile, e il router la salta, come fa uno vero: il traffico per la sua rete prende la rotta successiva verso la stessa rete, o la rotta predefinita, e la risposta lo dice in una nota. Se non c'è un'altra strada, il pacchetto si ferma sul router con quel motivo. Il terminale avvisa quando la scrivi:
+Il prossimo salto deve stare in una rete a cui il router è collegato. Se non ci sta, la riga resta nella tabella, segnata come non utilizzabile, e il router la salta, come fa uno vero: il traffico per la sua rete prende la rotta successiva verso la stessa rete, o la rotta predefinita, e la risposta lo dice in una nota. Se non c'è un'altra strada, il pacchetto si ferma sul router con quel motivo, e il router manda al mittente l'errore rete irraggiungibile. Il terminale avvisa quando la scrivi:
 
 ```ncl sample=two-sites
 pixelcake> add route 192.168.9.0/24 via 10.0.9.9 on R-Sede
@@ -58,7 +58,7 @@ DESTINATION          VIA              OUT      KIND
 
 Le rotte stanno sui router e sui firewall. Il terminale rifiuta `add route` su un PC e spiega che un dispositivo finale ha una sola uscita, il suo gateway.
 
-Una seconda rotta verso una rete che ne ha già una non aggiunge una riga: cambia il prossimo salto della prima (per una seconda riga vedi [Rotte di riserva](#backup)). Qui la rotta verso la filiale viene tolta e riscritta, una volta per ciascun prossimo salto:
+Una seconda rotta verso una rete che ne ha già una non aggiunge una riga: cambia il prossimo salto della prima (per una seconda riga vedi [Rotte di riserva](#backup)). Qui la rotta verso la filiale viene tolta e riscritta, una volta per ciascun prossimo salto. Senza la rotta, R-Sede scarta il ping e manda a PC-Sede-1 l'errore rete irraggiungibile, da 192.168.1.1, la porta da cui il ping è entrato ([quando un pacchetto viene scartato](../asking/how-the-engine-decides.md#icmp-errors)):
 
 ```ncl sample=two-sites
 pixelcake> remove route 192.168.2.0/24 from R-Sede
@@ -108,7 +108,7 @@ Pinging PC-Filiale-1 (192.168.2.11) from PC-Sede-1...
 Reply from 192.168.2.11: hops=7 time=1.5ms
 ```
 
-La richiesta è arrivata alla filiale. La risposta non è riuscita a ripartire da R-Filiale, e il motivo dice quale router non aveva la rotta e per quale indirizzo.
+La richiesta è arrivata alla filiale. La risposta non è riuscita a ripartire da R-Filiale, e il motivo dice quale router non aveva la rotta e per quale indirizzo. R-Filiale manda il suo errore a PC-Filiale-1, che aveva mandato la risposta, e quindi a PC-Sede-1 non torna nulla: `Request timed out.`
 
 ## La rotta predefinita {#default-route}
 
@@ -267,7 +267,22 @@ Tracing route to PC-Filiale-1 (192.168.2.11) from PC-Sede-1:
   5  ○ R-Riserva (Router)  — routed: default route via 10.0.1.1 (port 1)
   6  ✗ R-Sede (Router)  — routing loop: the packet comes back to R-Sede
 Trace failed (blocked): routing loop: the packet comes back to R-Sede
+pixelcake> ping PC-Filiale-1 from PC-Sede-1
+Pinging PC-Filiale-1 (192.168.2.11) from PC-Sede-1...
+Reply from 10.0.1.2: TTL expired in transit.
+Ping failed (blocked): request: routing loop: the packet comes back to R-Sede
+  dropped at: R-Sede
+pixelcake> traceroute PC-Filiale-1 from PC-Sede-1
+Traceroute to PC-Filiale-1 (192.168.2.11) from PC-Sede-1, 30 hops max:
+  1  R-Sede (192.168.1.1)  0.14 ms
+  2  R-Riserva (10.0.1.2)  16 ms
+  3  R-Sede (10.0.1.1)  16 ms
+  4  R-Riserva (10.0.1.2)  33 ms
+  the packet goes round a loop: the same routers answer again and again
+Traceroute stopped: routing loop: the packet comes back to R-Sede
 ```
+
+Il motore ferma il pacchetto dove torna a R-Sede. Un pacchetto vero girerebbe finché non si esaurisce il suo tempo di vita, qui su R-Riserva, che manda l'errore tempo scaduto: è la prima riga del ping ([chi manda quale errore](../asking/how-the-engine-decides.md#who-sends)). `traceroute` mostra i due router che rispondono a turno ([traceroute](../asking/how-the-engine-decides.md#traceroute)).
 
 ## Limiti {#limits}
 
@@ -275,6 +290,6 @@ Trace failed (blocked): routing loop: the packet comes back to R-Sede
 > - Non c'è il routing dinamico: né RIP, né OSPF, né BGP. Nessuna rotta viene imparata o annunciata; ogni rotta è scritta a mano.
 > - Due rotte verso la stessa rete non si dividono il traffico. Si usa la prima, e la seconda solo quando l'interfaccia della prima non ha un cavo che funzioni. Non ci sono metriche né distanze da confrontare.
 > - Conta solo ciò che è collegato alla porta. Un prossimo salto che si spegne dietro uno switch non fa cadere l'interfaccia: la rotta resta e il traffico si perde lì, come con ogni rotta statica.
-> - Un prossimo salto è un indirizzo, non un'interfaccia. Non ci sono rotte attraverso una porta, né instradamento per criteri, né sottointerfacce su una porta.
+> - Un prossimo salto è un indirizzo, non un'interfaccia. Non ci sono rotte attraverso una porta né instradamento per criteri. Una sottointerfaccia vale come una porta: la sua rete è collegata, e una rotta può uscire da lei.
 > - Una porta spenta si vede solo dall'altro capo del suo cavo. Con uno switch tra i due router, quello oltre lo switch non se ne accorge, come per ogni linea che cade dietro uno switch.
 > - Un guasto simulato in modalità presentazione non cambia nulla nel disegno.

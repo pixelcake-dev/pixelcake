@@ -1,6 +1,6 @@
 ---
 title: "How the engine decides"
-description: "The path of a packet hop by hop, at layer 3 and layer 2, the reasons it gives when it stops, and what is not simulated."
+description: "The path of a packet hop by hop, at layer 3 and layer 2, the reasons it gives when it stops, the errors routers send back, traceroute, and what is not simulated."
 order: 2
 ---
 
@@ -52,13 +52,13 @@ A device that works at layer 3 decides in this order: whether the packet is for 
 
 The device looks the destination up in its routing table. Three kinds of entry exist:
 
-- **connected**: a network one of its addressed ports or cards is in;
+- **connected**: a network one of its addressed ports, sub-interfaces or cards is in;
 - **static**: a route written on a router or firewall;
 - **default**: the gateway of a network card, the gateway of a router, or a route written to `default`.
 
 The most specific entry wins. At equal length a connected network beats a static route, and a static route beats the default. Of two routes to the same network the first one written is used, and the others are [backup routes](../services/routes.md#backup). A route that leaves by a port that is switched off is not used. The table is explained in [the routing table](../services/routes.md#routing-table).
 
-When there is no entry the packet stops here, and the reason says which device and what is missing: `no default gateway configured on PC-1`, or `Router-1 has no route to 192.168.30.11`. A route whose next hop is on none of the device's own networks leads nowhere: it is passed over, as a real router does, and the next entry decides, a backup route or the default route, with a note. When it was the only way, the packet stops there with that reason: `Router-1 cannot use the route 192.168.30.0/24 via 172.16.0.1: that address is on none of its networks`. When the only way leaves by a port that is switched off, the reason is that port: `port 2 on Router-1 is disabled`.
+When there is no entry the packet stops here, and the reason says which device and what is missing: `no default gateway configured on PC-1`, or `Router-1 has no route to 192.168.30.11`. A route whose next hop is on none of the device's own networks leads nowhere: it is passed over, as a real router does, and the next entry decides, a backup route or the default route, with a note. When it was the only way, the packet stops there with that reason: `Router-1 cannot use the route 192.168.30.0/24 via 172.16.0.1: that address is on none of its networks`. When the only way leaves by a port that is switched off, the reason is that port: `port 2 on Router-1 is disabled`. A router on the way that stops a packet for one of these reasons tells the sender, with the error [net unreachable](#who-sends); a sender that has no way out finds it out by itself.
 
 Having found the next address, the engine looks for the device that answers for it on the sender's own network. When there is none, the reason says what is there instead: `PC-1 uses gateway 192.168.10.99, but Router-1 port 1 on its network is 192.168.10.1`. See [the gateway](../building/addresses.md#gateway).
 
@@ -138,7 +138,7 @@ At every cable the engine checks, in this order:
 3. **The VLAN may leave through that port.** On a switch that applies VLANs, an access port lets out only its own VLAN, and a trunk only the ones it carries: `VLAN 10 does not leave through port 2 on SW-Office: it is in the default VLAN 1`. See [VLANs](../building/vlans.md) and, for the rule about the ports nobody touched, [VLAN 1](../building/vlans.md#vlan-1).
 4. **A router or firewall without addresses on its ports** lets the packet through, and a firewall of that kind still applies its rules and its zone policy between the two ports crossed.
 5. **The port it arrives at is up.**
-6. **The device it reaches.** A switch or an access point takes the frame if the VLAN is allowed in by that port, and the search goes on from it. A router with addresses on its ports never carries a frame for others: it answers if the address is the one of the port the cable arrives at (any of its own, when the cable end is attached to no port), and otherwise the search does not go through it. An end device is the same.
+6. **The device it reaches.** A switch or an access point takes the frame if the VLAN is allowed in by that port, and the search goes on from it. A router with addresses on its ports never carries a frame for others: it answers if the address is the one of the port the cable arrives at (any of its own, when the cable end is attached to no port), and otherwise the search does not go through it. An end device is the same. On a router port with [sub-interfaces](../building/vlans.md#router-on-a-stick), the VLAN tag of the frame says which one it arrives at, and a frame with no tag arrives at the port itself. The frame is refused there when the port has no sub-interface for its tag (`R-1 has no sub-interface for VLAN 20 on port 1`), when that sub-interface is switched off (`port 1.20 on R-1 is disabled`), or when the frame has no tag and the port has no address of its own (`port 1 on R-1 has no address for untagged traffic`).
 
 The cable end is attached to a port or a network card of its device ([the two ends](../building/cables.md#ends)). Rules that belong to a port, such as the state of the port, its VLAN and its zone, are applied only when that is known. A cable end attached to nothing is accepted, and the answer carries a note: `link A–B has no port binding…: per-port rules skipped`. On a firewall with rules the zone of that end is not known, so what no rule allows is blocked there (step 2 of [the firewall](#firewall)).
 
@@ -204,6 +204,8 @@ Ping failed (blocked): reply: R-Branch has no route to 192.168.1.11
   dropped at: R-Branch
 ```
 
+R-Branch tells PC-Branch-1, the sender of the reply, that it has no route. PC-HQ-1 gets nothing back, and its ping times out ([what the sender sees](#sender-sees)).
+
 ## The time of a ping {#time}
 
 `ping` prints how long the exchange took: `time=0.44ms`. The time is not measured: it is worked out from the paths the engine found, and it never changes the answer. A slow line is slow, not broken.
@@ -253,6 +255,177 @@ Reply from 192.168.2.11: hops=8 time=33ms
 
 A time is written with two decimals under 1 ms (`0.44ms`), with one up to 10 ms (`7.4ms`), and whole from there (`40ms`). Nothing varies: every reply of a ping on one drawing takes the same time.
 
+## When a packet is dropped {#icmp-errors}
+
+A real router that cannot pass a packet on tells the sender, with an ICMP error message. The engine does the same. When it stops a packet, it works out whether a router sends an error about it, which one, and whether the error gets back to the sender.
+
+### Who sends which error {#who-sends}
+
+A router or a firewall that the packet crosses sends the error, from the address of the interface the packet came in by. It sends one of three:
+
+| Error | When the router |
+|---|---|
+| net unreachable | has no way on for the packet: no route, a route whose next hop is on none of its networks, or a way out by a port that is switched off, has no cable, or whose line is down (its cables cut, the device at the other end down, or the port at the other end switched off) |
+| host unreachable | has a way on, and the packet does not get across the network after it: nobody there has the address, of the destination or of the next hop; or, further on, a port or a cable is off or cut, a VLAN does not pass, or the device the packet is for is down |
+| time exceeded | is where the packet runs out of time in a routing loop. A packet leaves with a time to live of 64, every router or firewall that routes it takes one off, and the router where it reaches 0 sends the error |
+
+Nobody else sends one. A switch or an access point does not, and nor does a router or a firewall without addresses on its ports, which only lets traffic through. The sender sends no error to itself: a packet that stops on it, or on its own network before any router, is a case of its own ([what the sender sees](#sender-sees)). No error is ever sent about an error.
+
+### The way back {#error-way-back}
+
+The error is a packet of its own. It goes from the router to the address the router saw the packet come from, and it is followed as a reply is: by the routing tables of the devices on its way, which may send it back by another way than the packet came.
+
+- A firewall that let the packet through lets its error through. A firewall that never saw the packet judges the error as a new packet, a ping to its rules, and may drop it.
+- A NAT device that translated the packet translates the error back to the real sender. An error from a router behind a [port forward](../services/nat.md#forwards) leaves the device that forwards with the public address the sender aimed at, as real NAT devices do, and the sender sees it come from there.
+- An error that is dropped on its way back is lost. Nobody is told.
+
+The error goes to the sender of the packet that was dropped. When the reply of a ping is dropped, that is the device that was pinged, and the one that pinged gets nothing back, as in [the example of the reply](#flows).
+
+In the site sample, a port forward can publish Srv-Internal for ping at the public address of FW-Edge, with a rule to let it in. With the port of the server switched off on SW-Core, Router-Core cannot get the ping across its last network, and sends host unreachable from 10.0.0.1, its port towards FW-Edge. FW-Edge gives the error the address Remote-PC aimed at:
+
+```ncl sample=site
+pixelcake> add forward ping from interface 3 to Srv-Internal on FW-Edge
+FW-Edge: forward 2 added — forward ping from interface 3 to 192.168.20.10
+  Srv-Internal → 192.168.20.10
+  from outside it is reached at 203.0.113.1
+  a firewall also needs a rule that lets it in: add rule allow ping from untrust to 192.168.20.10 on FW-Edge
+pixelcake> add rule allow ping from untrust to 192.168.20.10 on FW-Edge
+FW-Edge: rule 2 added — allow ping from untrust to 192.168.20.10
+pixelcake> interface 3 down on SW-Core
+port 3 on SW-Core is now down
+pixelcake> ping 203.0.113.1 from Remote-PC
+Pinging FW-Edge (203.0.113.1) from Remote-PC...
+Reply from 203.0.113.1: Destination host unreachable.
+Ping failed (blocked): request: port 3 on SW-Core is disabled
+  dropped at: SW-Core
+  note: 203.0.113.1 is FW-Edge, which forwards ping to Srv-Internal (port forward 2)
+  note: request: Internet is not simulated: traffic assumed to pass
+  note: request: firewall FW-Edge: allowed by rule 2 (allow ping from untrust to 192.168.20.10)
+```
+
+### What the sender sees {#sender-sees}
+
+`ping` in the terminal prints first the line that a ping program on the sender would print, then the reason:
+
+| The first line | What came back to the sender |
+|---|---|
+| `Reply from <address>: Destination net unreachable.` | the error net unreachable |
+| `Reply from <address>: Destination host unreachable.` | the error host unreachable |
+| `Reply from <address>: TTL expired in transit.` | the error time exceeded |
+| `Request timed out.` | nothing: the request got as far as a router, a firewall, or an Internet or Cloud symbol, and was dropped there or further on with no error, or its error was lost on the way back, or the reply was dropped |
+| no line | the request was dropped on the sender's own network, before any router, firewall, or Internet or Cloud symbol: no gateway, a gateway nobody has, nobody on that network with the address, a gateway that refuses the frame at its own port, or a switch of that network that stops it (a port switched off, a VLAN, a storm). A real computer finds that out by itself, and the reason says which |
+
+The address is the one the sender sees the error come from: the interface the packet came in by, unless a NAT device on the way back translated it.
+
+```ncl sample=office
+pixelcake> interface 1 down on SW-Servers
+port 1 on SW-Servers is now down
+pixelcake> ping Web-01 from PC-1
+Pinging Web-01 (192.168.20.10) from PC-1...
+Reply from 192.168.10.1: Destination host unreachable.
+Ping failed (blocked): request: port 1 on SW-Servers is disabled
+  dropped at: SW-Servers
+pixelcake> interface 1 up on SW-Servers
+port 1 on SW-Servers is now up
+pixelcake> interface 2 down on Router-1
+port 2 on Router-1 is now down
+pixelcake> ping Web-01 from PC-1
+Pinging Web-01 (192.168.20.10) from PC-1...
+Reply from 192.168.10.1: Destination net unreachable.
+Ping failed (blocked): request: port 2 on Router-1 is disabled
+  dropped at: Router-1
+```
+
+Router-1 answers both times from 192.168.10.1, its port 1, where the ping came in. The first time it had a way to 192.168.20.0/24, and the port of Web-01 on SW-Servers was off: host unreachable, and the packet stopped at SW-Servers. The second time its own port 2 was off, so that network had left its table: net unreachable.
+
+In a loop the error comes from wherever the time to live runs out. Here a route for half of the branch network is more specific than the network R-Branch is attached to, so R-Branch sends the packet back to R-HQ, which sends it to R-Branch again:
+
+```ncl sample=two-sites
+pixelcake> add route 192.168.2.0/25 via 10.0.0.1 on R-Branch
+R-Branch: route to 192.168.2.0/25 via 10.0.0.1 added
+pixelcake> ping PC-Branch-1 from PC-HQ-1
+Pinging PC-Branch-1 (192.168.2.11) from PC-HQ-1...
+Reply from 10.0.0.2: TTL expired in transit.
+Ping failed (blocked): request: routing loop: the packet comes back to R-HQ
+  dropped at: R-HQ
+```
+
+The engine stops the packet where it first comes back, at R-HQ, and that is the reason. The time to live runs out at the 64th router the packet is handed to: R-Branch, which answers from 10.0.0.2, its port on the main line.
+
+### Drops nobody reports {#silent-drops}
+
+Three kinds of drop are reported to nobody, as on real networks:
+
+- a firewall rule, the zone policy, or the access list of a router: a rule drops in silence, as most firewalls do unless they are told otherwise ([the firewall](#firewall));
+- the Internet symbol refusing a private address: it stands for routers that are not drawn, and they do not answer ([translating addresses](#nat));
+- a [broadcast storm](../building/spanning-tree.md#storm).
+
+When the packet got as far as a router, a firewall, or an Internet or Cloud symbol, the sender sees `Request timed out.`. A storm on the sender's own switches stops the packet before any of them: the ping then has no such line, only the reason ([what the sender sees](#sender-sees)).
+
+The board shows the error too. After the packet stops, the error leaves the router that sends it and goes back to the sender in red; when nobody sends one, nothing goes back ([the simulation panel](simulation-panel.md#answer), [presentation mode](presentation.md#ask)). An error is sent about any packet, a page or a mail as well as a ping, and the board shows it for all of them. In the terminal only `ping` and `traceroute` print it.
+
+## Traceroute {#traceroute}
+
+`trace` and `traceroute` answer two different questions. `trace` follows one packet and says what every device did to it, switches included: it is the engine explaining its answer. `traceroute`, or `tracert`, shows what a computer on the network can find out by itself. It sends pings with a time to live of 1, then 2, then 3, and so on. For each, the router where the time to live runs out answers time exceeded, from the interface the probe came in by, and the line gives its name, that address and the time of the round trip.
+
+```ncl sample=two-sites
+pixelcake> traceroute PC-Branch-1 from PC-HQ-1
+Traceroute to PC-Branch-1 (192.168.2.11) from PC-HQ-1, 30 hops max:
+  1  R-HQ (192.168.1.1)  0.14 ms
+  2  R-Branch (10.0.0.2)  1.1 ms
+  3  PC-Branch-1 (192.168.2.11)  1.5 ms
+Traceroute complete: destination reached.
+```
+
+Only the devices that take one off the time to live are listed: routers and firewalls with addresses on their ports. A switch or an access point is not, and nor is a router without addresses. An Internet or Cloud symbol that the probes cross is one line, with no address and no time: it stands for the routers of the providers, which are not drawn. The time of a router's line is the way of the probe to it, the way of its answer back, and the 0.1 ms of the sender ([the time of a ping](#time)); the line of the destination has the time of a ping. Behind a NAT device, the address is the one the sender sees the answer come from ([the way back](#error-way-back)).
+
+The list ends:
+
+- at the destination, when it answers and its reply comes back: `Traceroute complete: destination reached.`;
+- at a router that answers net unreachable or host unreachable in place of time exceeded: its line ends with `!N` or `!H`;
+- where the probe is dropped and nobody says so, or the reply of the destination does not come back: one line `* * *`, then the reason. A real traceroute goes on printing `* * *` up to hop 30;
+- in a routing loop, once each router of the loop has answered twice;
+- at hop 30.
+
+A router whose answer is lost on its way back is a line `* * *` too: after a time exceeded the list goes on, after an unreachable it stops. A packet dropped before any router gives no line at all, only the reason, as a ping prints no first line for it.
+
+```ncl continue
+pixelcake> add route 192.168.2.0/25 via 10.0.0.1 on R-Branch
+R-Branch: route to 192.168.2.0/25 via 10.0.0.1 added
+pixelcake> traceroute PC-Branch-1 from PC-HQ-1
+Traceroute to PC-Branch-1 (192.168.2.11) from PC-HQ-1, 30 hops max:
+  1  R-HQ (192.168.1.1)  0.14 ms
+  2  R-Branch (10.0.0.2)  1.1 ms
+  3  R-HQ (10.0.0.1)  1.1 ms
+  4  R-Branch (10.0.0.2)  2.1 ms
+  the packet goes round a loop: the same routers answer again and again
+Traceroute stopped: routing loop: the packet comes back to R-HQ
+```
+
+On the site sample, the way out to the Internet and a firewall that drops in silence:
+
+```ncl sample=site
+pixelcake> traceroute Remote-PC from PC-Office-1
+Traceroute to Remote-PC (203.0.113.50) from PC-Office-1, 30 hops max:
+  1  Router-Core (192.168.10.1)  0.12 ms
+  2  FW-Edge (10.0.0.2)  0.32 ms
+  3  Internet  (routers of the providers, not drawn)
+  4  Remote-PC (203.0.113.50)  40 ms
+  note: request: firewall FW-Edge: no rule matches, zone policy trust → untrust allowed
+  note: request: Internet is not simulated: traffic assumed to pass
+  note: reply: Internet is not simulated: traffic assumed to pass
+  note: reply: firewall FW-Edge: no rule matches, zone policy untrust → trust allowed (reply to an allowed flow)
+Traceroute complete: destination reached.
+pixelcake> traceroute Srv-Internal from Web-Public
+Traceroute to Srv-Internal (192.168.20.10) from Web-Public, 30 hops max:
+  1  * * *
+    no answer from here on: firewall FW-Edge: no rule matches, zone policy dmz → trust denied
+    (a real traceroute keeps printing * * * up to hop 30)
+Traceroute stopped: firewall FW-Edge: no rule matches, zone policy dmz → trust denied
+```
+
+FW-Edge is the first router on the way from Web-Public, and its zone policy drops the probe before its time to live is looked at: the first line has no answer.
+
 ## Simulated failures {#failures}
 
 In [presentation mode](presentation.md#failures) a device can be taken as down and a cable as cut. The drawing is not changed: the engine is given the list next to the drawing and finds nothing travelling through them.
@@ -294,6 +467,8 @@ Ping failed (blocked): request: PC-1 uses gateway 192.168.10.99, but Router-1 po
   dropped at: PC-1
 ```
 
+Neither ping prints a first line for the sender: both packets stopped on the network of PC-1, before any router ([what the sender sees](#sender-sees)).
+
 The reasons are written in English, in both languages of the interface, and name devices as the drawing does. These are the ones met most often:
 
 | The reason says | It means |
@@ -303,6 +478,7 @@ The reasons are written in English, in both languages of the interface, and name
 | `PC-1 uses gateway …, but Router-1 port 1 on its network is …` | the gateway is not the address of any router port on that network |
 | `port 2 on SW-Office is disabled` | the port is switched off |
 | `VLAN 10 does not leave through port 2 on SW-Office: …` | the VLAN of the packet is not allowed out of that port |
+| `R-1 has no sub-interface for VLAN 20 on port 1` | a frame tagged with a VLAN reached a router port that has no sub-interface for it |
 | `firewall FW-Edge: denied by rule 2 (…)` | a rule says deny, with its number |
 | `firewall FW-Edge: no rule matches, zone policy dmz → trust denied` | no rule decides, and the zones do |
 | `router Router-Core: no rule allows it` | a router with rules, and none of them allows the packet |
@@ -330,14 +506,16 @@ The terminal prints the notes under the answer. The simulation panel shows only 
 ## What is not simulated {#not-simulated}
 
 > [!LIMITS]
-> - **It is not a packet simulator.** There is no ARP, no MAC table, no dynamic routing (RIP, OSPF, BGP) and no gateway redundancy: a host has one gateway for each network card. Routes are the ones written.
+> - **It is not a packet simulator.** There is no ARP, no MAC table, no dynamic routing (RIP, OSPF, BGP) and no gateway redundancy: a host has one gateway for each network card. Routes are the ones written. A computer that finds nobody on its own network to send to is told so by the reason alone; a real one would tell itself, host unreachable, when its ARP request got no answer.
 > - **Only the line itself is looked at.** A route is withdrawn when the port it leaves by is switched off, or when its line carries nothing: the cables are cut, the devices at their other ends are down, or the interfaces there are switched off. A next hop that dies behind a switch is not seen, as with a static route on real hardware, and the packet is lost there.
-> - **The time is worked out, not measured.** The time printed by `ping` is a sum of typical values: the medium and the length of each cable, each device crossed, the two ends ([the time of a ping](#time)). There is no bandwidth ("Bandwidth" is a label) and no bottleneck, no queue or congestion, no jitter, no packet loss and no timeout: a slow line is never a broken one.
+> - **Three ICMP errors.** Net unreachable, host unreachable and time exceeded, sent by routers and firewalls only. There are no redirects, no "fragmentation needed" (a packet has no size and a link no MTU), and no "administratively prohibited": a rule always drops in silence, and cannot be set to reject with an answer. A rule cannot name error messages apart: to a firewall an error is a ping. Routers send errors without a rate limit, and every packet leaves with a time to live of 64.
+> - **Traceroute sends pings.** One probe for each hop, not three, and no UDP or TCP probes. After a drop that nobody reports it prints `* * *` once and stops, where a real one goes on to hop 30. A probe that a rule drops gets no answer, even from the device where its time to live runs out; real devices differ on this.
+> - **The time is worked out, not measured.** The time printed by `ping` and `traceroute` is a sum of typical values: the medium and the length of each cable, each device crossed, the two ends ([the time of a ping](#time)). There is no bandwidth ("Bandwidth" is a label) and no bottleneck, no queue or congestion, no jitter and no packet loss: a slow line is never a broken one, and `Request timed out.` means that nothing came back at all, never that it came back late.
 > - **Four services.** A flow is ping, web, email or DNS (a download is web to a firewall). There are no TCP or UDP ports, and traffic addressed to the firewall itself is not filtered.
 > - **NAT is by service, not by port number.** Two flows never compete for a translation. A server reached from inside at its published address is not treated apart, and a device behind two layers of NAT is found by name only through the first.
 > - **A DHCP lease is worked out, not negotiated.** No lease time, renewal or reservation, no relay through a router, and a port of a router cannot take its address from DHCP.
 > - **DNS is one server, asked every time.** No second server, no forwarding between servers, no cache, no reverse lookup, no aliases or wildcards. Names are for the terminal.
-> - **Router sub-interfaces are not modelled.** Routing between VLANs needs a port of a router in each VLAN.
+> - **Sub-interfaces are numbered by their VLAN, on routers and firewalls.** `1.10` is VLAN 10 on port 1, and a frame with no tag belongs to the address of the port itself: a router port has no native VLAN, and a sub-interface cannot have a number of its own. A switch does not route between its VLANs (there is no layer 3 switch), and a frame carries one VLAN tag at most.
 > - **The Internet is a stand-in.** The symbol named Internet carries public addresses and refuses private ones; nothing is simulated behind it. A load balancer lets traffic through without balancing it.
 >
 > The same limits, in one place, are in [what is not simulated](../reference/limits-and-faq.md#not-simulated).

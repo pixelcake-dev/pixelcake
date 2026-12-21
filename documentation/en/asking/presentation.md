@@ -52,6 +52,8 @@ When failures are in force, the panel also says what the same question would hav
 
 **“Path”** follows the packet hop by hop, one block for each leg, with what each device did, and the notes of the engine under them: a firewall that allowed, an address translated, a backup route taken. A reply that comes back the way the request went is folded in one line, and opens on a click. While the packet travels, the step it is at is marked.
 
+When a router sends an error back about a packet that stops, one more block follows the legs. Its title names the error, `Error message: network unreachable` (or host unreachable, or time exceeded). Under it come the router, its address and the device the error goes to, as in `From R-HQ (192.168.1.1) to PC-HQ-1`, then the devices the error goes through. On the drawing the error goes back in red after the packet stops. An error that does not get back says so, `The error message does not reach PC-HQ-1.`, with the reason. When nobody sends an error, as for a firewall rule, there is no such block and nothing goes back ([when a packet is dropped](how-the-engine-decides.md#icmp-errors)).
+
 ## Simulating a failure {#failures}
 
 Click a device, or a cable, and choose **“Simulate a failure”**. The device or the cable is marked on the drawing, and listed under “Simulated failures”. The answer, if there is a question, is worked out again and the packet is sent again.
@@ -121,6 +123,8 @@ On the rest of the network
 pixelcake> repair all
 everything is working again
 ```
+
+With R-Backup down as well, R-HQ has no way left to the branch. It answers net unreachable from 192.168.1.1, the port the ping came in by, and on the drawing the error goes back from R-HQ to PC-HQ-1 in red.
 
 ## Limits {#limits}
 

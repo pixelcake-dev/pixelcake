@@ -10,7 +10,7 @@ Un cavo si collega a qualcosa. Su uno switch, un router o un firewall è una **p
 
 Uno switch ha 5, 8, 16, 24 o 48 porte; un router o un firewall ne ha 2, 4, 8 o 16. Il numero si sceglie quando si aggiunge il dispositivo, e si può cambiare dopo: «Numero di porte» nella scheda «Porte». Le porte nuove si aggiungono in fondo. Riducendo il numero si tolgono le ultime, a meno che una di esse non abbia un cavo: allora PixelCake dice di quale porta si tratta, e il cavo va scollegato prima.
 
-La scheda mostra le porte come una fila di caselle. Ognuna ha il suo numero, il suo nome se ce l'ha, una lettera per la sua modalità (`A` access, `T` trunk, `W` WAN, `L` LAN, `D` DMZ), un piccolo segno di collegamento quando c'è un cavo, e un fulmine quando il PoE è attivo; una porta disabilitata è grigia. Fermando il puntatore su una porta si leggono il suo nome, la sua VLAN e a che cosa è collegata. Un clic su una casella apre le impostazioni della porta sotto la fila, e la riga «Collegata a» dice a quale dispositivo e a quale porta va il cavo, oppure che non c'è nessun cavo.
+La scheda mostra le porte come una fila di caselle. Ognuna ha il suo numero, il suo nome se ce l'ha, una lettera per la sua modalità (`A` access, `T` trunk, `W` WAN, `L` LAN, `D` DMZ), un piccolo segno di collegamento quando c'è un cavo, e un fulmine quando il PoE è attivo; una porta disabilitata è grigia. Una porta di router o di firewall che ha delle [sottointerfacce](#subinterfaces) trasporta più VLAN, e mostra `T` come un trunk. Fermando il puntatore su una porta si leggono il suo nome, la sua VLAN e a che cosa è collegata. Un clic su una casella apre le impostazioni della porta sotto la fila, e la riga «Collegata a» dice a quale dispositivo e a quale porta va il cavo, oppure che non c'è nessun cavo.
 
 | Impostazione | Su | Che cosa fa |
 |---|---|---|
@@ -18,7 +18,8 @@ La scheda mostra le porte come una fila di caselle. Ognuna ha il suo numero, il 
 | «Nome della porta (facoltativo)» | tutte | Un nome per te, mostrato negli elenchi e quando il puntatore si ferma sulla porta. Lo legge anche [Collegare ciò che non ha un cavo](layout-and-connection.md#connect): una porta che ha il nome di un dispositivo viene riservata a quel dispositivo |
 | «Modalità della porta» | switch | «Access (dispositivo finale)» o «Trunk (tra switch)». Decide come si legge la VLAN della porta: vedi [VLAN](vlans.md#access-and-trunk) |
 | «VLAN (singola)» o «VLAN (separate da virgola)» | switch | La VLAN di una porta di accesso, le VLAN che un trunk trasporta: vedi [VLAN](vlans.md) |
-| «Indirizzo IP», «Subnet mask» | router, firewall | L'indirizzo della porta. È il gateway dei dispositivi collegati lì, e la sua rete si raggiunge senza una rotta. Senza subnet mask vale `255.255.255.0`. Vedi [Indirizzi e gateway](addresses.md#router-ports) |
+| «VLAN nativa» | switch, porta trunk | La VLAN le cui trame attraversano il trunk senza etichetta. Vuoto vuol dire VLAN 1. Il campo c'è solo finché la porta è un trunk, e se la porta torna di accesso si svuota. Lo switch dall'altra parte dovrebbe avere la stessa: vedi [VLAN](vlans.md#native-vlan) |
+| «Indirizzo IP», «Subnet mask» | router, firewall | L'indirizzo della porta. È il gateway dei dispositivi collegati lì, e la sua rete si raggiunge senza una rotta. Senza subnet mask vale `255.255.255.0`. Vedi [Indirizzi e gateway](addresses.md#router-ports). Su una porta con sottointerfacce è l'indirizzo delle trame che arrivano senza etichetta, e può restare vuoto |
 | «Zona di sicurezza» | firewall | Trust, untrust, DMZ o nessuna. Il firewall legge prima le sue regole; quando nessuna corrisponde, è la politica delle zone a decidere che cosa passa ([Firewall](../services/firewall.md#policy)) |
 | «NAT attivo» | router, firewall | Ciò che il dispositivo inoltra da questa porta esce con l'indirizzo della porta |
 | «Server DHCP attivo» | router, firewall | La porta assegna indirizzi alle schede della sua rete che sono in DHCP |
@@ -26,9 +27,31 @@ La scheda mostra le porte come una fila di caselle. Ognuna ha il suo numero, il 
 | «Modalità della porta» | router, firewall | Niente: WAN, LAN o DMZ qui descrive soltanto la porta. Su un firewall conta la zona di sicurezza |
 | «Note / descrizione» | tutte | Testo libero |
 
-Dove un dispositivo ha porte, la scheda «Generale» le riassume. Uno switch dice quante sono collegate e disabilitate, quali porte stanno in quale VLAN e che cosa trasporta ogni trunk. Un router o un firewall elenca le sue porte in uso, con indirizzo, zona, a che cosa è collegata ciascuna e che cosa fa (NAT, server DHCP); un clic sul nome di una porta la apre nella scheda «Porte».
+Dove un dispositivo ha porte, la scheda «Generale» le riassume. Uno switch dice quante sono collegate e disabilitate, quali porte stanno in quale VLAN e che cosa trasporta ogni trunk. Un router o un firewall elenca le sue porte in uso, con indirizzo, zona, a che cosa è collegata ciascuna e che cosa fa (NAT, server DHCP); un clic sul nome di una porta la apre nella scheda «Porte». Ogni sottointerfaccia ha una riga sua sotto la sua porta, e al posto del cavo dice `con etichetta, sul cavo della porta 1`.
 
 Le zone di sicurezza di un firewall, il NAT e il server DHCP di una porta hanno pagine proprie: [Firewall](../services/firewall.md#zones), [NAT e inoltri](../services/nat.md#source-nat) e [DHCP](../services/dhcp.md#servers).
+
+## Sottointerfacce {#subinterfaces}
+
+Una porta di router o di firewall può servire più VLAN con un solo cavo: è il router on a stick di [VLAN](vlans.md#router-on-a-stick). Ogni VLAN ha una sottointerfaccia sulla porta, con un indirizzo suo, e quell'indirizzo è il gateway della VLAN. Una trama che arriva con l'etichetta di una VLAN va alla sua sottointerfaccia; una trama senza etichetta va all'indirizzo della porta stessa. Lo switch dall'altra parte del cavo ha bisogno di un trunk che trasporti queste VLAN.
+
+La sezione «Sottointerfacce» viene sotto il server DHCP della porta, prima delle sue note. Su una porta che non ne ha dice «Nessuna sottointerfaccia: la porta serve solo la propria rete.» Il pulsante «Aggiungi una sottointerfaccia» ne aggiunge una con la prima VLAN tra 10, 20, 30 e così via che la porta non ha ancora. Ogni sottointerfaccia è un blocco con il suo nome in cima, cioè la porta e la VLAN separate da un punto: la VLAN 10 sulla porta 1 è `Porta 1.10`, e il terminale la chiama `1.10`.
+
+| Impostazione | Che cosa fa |
+|---|---|
+| «Numero VLAN» | La VLAN le cui trame con etichetta arrivano a questa sottointerfaccia, da 1 a 4094. Il trunk dello switch deve trasportarla. Cambiando il numero cambia anche il nome della sottointerfaccia |
+| «Indirizzo IP», «Subnet mask» | L'indirizzo della sottointerfaccia: il gateway dei dispositivi della sua VLAN. Senza subnet mask vale `255.255.255.0` |
+| «Zona di sicurezza» | Solo su un firewall: la zona di questa VLAN, letta come la zona di una porta ([Firewall](../services/firewall.md#zones)) |
+| «Sottointerfaccia attiva» | Una sottointerfaccia spenta non trasporta nulla, e il motivo la nomina: `port 1.20 on R-1 is disabled` |
+| «NAT attivo» | Ciò che il dispositivo inoltra da questa sottointerfaccia esce con il suo indirizzo |
+| «Server DHCP attivo» | La sottointerfaccia assegna indirizzi alle schede della sua VLAN che sono in DHCP, come fa una porta ([DHCP](../services/dhcp.md#servers)) |
+| «Note / descrizione» | Testo libero |
+
+Il cestino accanto al nome, «Elimina la sottointerfaccia», la toglie; non si salva nulla finché non premi «Salva». Lo switch non cambia: il suo trunk continua a trasportare la VLAN, e i dispositivi che ci stanno restano senza gateway finché la VLAN non ha di nuovo una sottointerfaccia.
+
+Sotto i campi compaiono due avvisi. Sotto l'indirizzo di una porta che ha sottointerfacce: «La porta ha delle sottointerfacce: questo indirizzo vale per il traffico senza etichetta. Lascialo vuoto se il cavo porta solo trame con etichetta.» E in ogni blocco, quando è spenta la porta stessa: «La porta è disabilitata: lo sono anche le sue sottointerfacce.»
+
+Un cavo si collega alla porta, mai a una sottointerfaccia: le sottointerfacce usano il cavo della loro porta. Le hanno solo i router e i firewall. Uno switch trasporta le VLAN su un trunk, e un dispositivo finale ha le [schede di rete](#cards).
 
 ## Schede di rete {#cards}
 
@@ -61,13 +84,16 @@ Un valore che non può essere salvato viene segnalato in rosso sotto il suo camp
 - un indirizzo che non è fatto di quattro numeri da 0 a 255: `"300.1.1.1" non è un indirizzo IPv4 valido`;
 - una subnet mask che non è una maschera, o una maschera senza indirizzo: «Inserisci un indirizzo IP oppure svuota la subnet mask»;
 - una VLAN che non è un numero da 1 a 4094, o più VLAN su una porta di accesso;
+- più di un numero in «VLAN nativa»: «La VLAN nativa è una sola: scrivi un numero da 1 a 4094»;
+- una sottointerfaccia senza numero di VLAN, o con la VLAN di un'altra sottointerfaccia della porta: `La VLAN 10 ha già una sottointerfaccia su questa porta`;
+- una sottointerfaccia nella rete di un'altra interfaccia del dispositivo, che sia una porta, una sottointerfaccia o una scheda: `192.168.10.0/24 si sovrappone a porta 1.10 (192.168.10.0/24): due interfacce dello stesso dispositivo non possono stare nella stessa rete`;
 - una scheda senza nome, o due schede con lo stesso nome;
-- un intervallo DHCP fuori dalla rete della sua porta o scheda, o senza indirizzi da assegnare;
+- un intervallo DHCP fuori dalla rete della sua porta, sottointerfaccia o scheda, o senza indirizzi da assegnare;
 - un server DNS che non è un indirizzo.
 
-Finché ne resta uno, «Salva» non chiude la finestra, e un avviso dice di quale porta o scheda si tratta: `Porta 1: "300.1.1.1" non è un indirizzo IPv4 valido`, `Scheda eth0: …`. Correggilo, oppure premi «Annulla» per lasciare il dispositivo com'era.
+Finché ne resta uno, «Salva» non chiude la finestra, e un avviso dice di quale porta, sottointerfaccia o scheda si tratta: `Porta 1: "300.1.1.1" non è un indirizzo IPv4 valido`, `Porta 1.10: …`, `Scheda eth0: …`. Una sottointerfaccia la cui VLAN non è un numero valido non ha ancora un nome, e viene indicata con il suo posto sulla porta: `Porta 1, sottointerfaccia 2: …`. Correggilo, oppure premi «Annulla» per lasciare il dispositivo com'era.
 
-L'app non controlla, invece, se i valori stanno bene insieme. Una porta con un indirizzo fuori dalla rete a cui arriva il suo cavo, o due porte sulla stessa rete, vengono salvate. Che cosa ne fa il motore si vede alla prima domanda: un pacchetto che non trova la sua strada si ferma con un motivo ([Indirizzi e gateway](addresses.md#gateway)).
+L'app non controlla, invece, se i valori stanno bene insieme. Una porta con un indirizzo fuori dalla rete a cui arriva il suo cavo, o due porte sulla stessa rete, vengono salvate. Fa eccezione la sottointerfaccia: la sua rete non può essere quella di un'altra interfaccia del dispositivo. Che cosa ne fa il motore si vede alla prima domanda: un pacchetto che non trova la sua strada si ferma con un motivo ([Indirizzi e gateway](addresses.md#gateway)).
 
 ## Limiti {#limits}
 
@@ -75,4 +101,6 @@ L'app non controlla, invece, se i valori stanno bene insieme. Una porta con un i
 > - La velocità di una porta conta per il costo di una strada nello [spanning tree](spanning-tree.md#tree) e per nient'altro: un pacchetto passa da una porta da 10 Mbps veloce come da una da 10 Gbps. Il PoE non è simulato: uno switch non resta mai senza energia.
 > - Le impostazioni di una porta che servono solo a descriverla (la modalità di una porta di router, IPS/IDS) restano con il disegno e non le legge nessuno.
 > - Una porta appartiene a un cavo solo. Un dispositivo con più cavi che porte lascia i cavi in più senza porta, e su quei cavi il motore salta le regole che riguardano le porte, con una nota.
+> - Le sottointerfacce esistono solo sulle porte di un router o di un firewall, e ognuna prende il nome dalla sua VLAN: la VLAN 10 è sempre `1.10`, mai `1.100`. Un cavo non finisce mai su una sottointerfaccia.
+> - La VLAN nativa è un'impostazione del trunk di uno switch. Una porta di router o di firewall non ce l'ha: ciò che arriva lì senza etichetta appartiene all'indirizzo della porta.
 > - L'indirizzo MAC di una scheda è solo un'etichetta: nulla viene appreso o filtrato in base a esso. Quello di uno switch è la sua identità nello [spanning tree](spanning-tree.md#tree).

@@ -22,11 +22,13 @@ Quando disegni un cavo, ogni estremità prende la prima interfaccia libera del s
 
 Per vedere o cambiare un'estremità, fai clic destro sul cavo e scegli «Modifica connessione». La finestra ha come titolo i due dispositivi, e sotto «Interfacce» ha un elenco per ogni estremità, intitolato "Interfaccia su" e il nome del dispositivo ("Interfaccia su PC-1"). Una scheda o una porta che un altro cavo usa già è nell'elenco ma non si può scegliere; una spenta è indicata come disabilitata. Un'estremità senza interfaccia dice «Non assegnata»: succede su un dispositivo senza porte o schede libere, o del tutto senza.
 
+Gli elenchi contengono solo porte e schede. Una [sottointerfaccia](ports-and-cards.md#subinterfaces) di una porta di router non è mai l'estremità di un cavo: usa il cavo della sua porta, e le trame della sua VLAN viaggiano su quel cavo con la loro etichetta.
+
 L'interfaccia a cui è assegnata un'estremità decide che cosa il motore può verificare lì:
 
 - una porta spenta, o una scheda spenta, ferma il pacchetto, e il motivo la nomina;
-- la VLAN di una porta di uno switch è la VLAN in cui il pacchetto si trova su quel cavo ([VLAN](vlans.md));
-- l'indirizzo di una porta di router, e il gateway che gli corrisponde, vengono confrontati con ciò che usa chi manda il pacchetto ([Indirizzi e gateway](addresses.md#gateway));
+- le impostazioni VLAN di una porta di switch decidono in quale VLAN si trova il pacchetto su quel cavo: una porta di accesso lo mette nella sua VLAN, un trunk trasporta le VLAN del suo elenco con la loro etichetta e la sua VLAN nativa senza ([VLAN](vlans.md#access-and-trunk));
+- l'indirizzo di una porta di router, o della sua sottointerfaccia per la VLAN della trama, e il gateway che gli corrisponde, vengono confrontati con ciò che usa chi manda il pacchetto ([Indirizzi e gateway](addresses.md#gateway));
 - la zona di sicurezza di una porta di firewall decide quale politica si applica ([Firewall](../services/firewall.md#zones)).
 
 Un'estremità **non assegnata** non ha niente di tutto questo. Il motore lascia passare il pacchetto da quell'estremità, salta le regole della porta, e scrive una nota nella risposta: `link Router-Core–FW-Edge has no port binding on FW-Edge: per-port rules skipped`, o, se è un router, che il gateway non è stato verificato. Su un firewall con regole, ciò che entra da un'estremità così viene bloccato, a meno che una regola lo permetta ([qui sotto](#firewall)). La finestra dice lo stesso sotto gli elenchi: «Stato della porta, zona di sicurezza e gateway vengono verificati solo sulle estremità assegnate a un'interfaccia.» Quando si apre un progetto, ogni estremità senza interfaccia riceve di nuovo la prima libera, con l'unica eccezione descritta qui sotto.
@@ -65,7 +67,7 @@ La stessa finestra, «Modifica connessione», decide l'aspetto del cavo:
 - «Etichetta personalizzata»: un altro testo, scritto sotto. Le reti di esempio la usano per nomi come `VLAN 10` e `Trunk 10, 20`.
 - «Colore personalizzato (facoltativo)»: sovrascrive il colore del tipo.
 
-Premi «Salva» per tenere le modifiche. **Queste quattro cambiano ciò che è disegnato e nient'altro.** Il motore non legge il tipo, la banda, l'etichetta né il colore: un cavo con l'etichetta `VLAN 10` trasporta la VLAN 10 solo se le porte alle sue estremità sono nella VLAN 10. [Template](templates.md#built-in) spiega come creare un tipo di connessione tuo.
+Premi «Salva» per tenere le modifiche. **Queste quattro cambiano ciò che è disegnato e nient'altro.** Il motore non legge il tipo, la banda, l'etichetta né il colore: un cavo con l'etichetta `VLAN 10` trasporta la VLAN 10 solo se le porte alle sue estremità trasportano la VLAN 10. [Template](templates.md#built-in) spiega come creare un tipo di connessione tuo.
 
 ## Il tempo di un pacchetto {#delay}
 
@@ -113,4 +115,4 @@ I comandi sono in [Dispositivi e indirizzi](../terminal/devices-and-addresses.md
 > - Non ci sono code, congestione, variazioni del ritardo né perdite: ogni ping di un disegno impiega lo stesso tempo. I tempi dei mezzi sono valori tipici, non misurati.
 > - Un cavo non ha guasti propri: si può interrompere solo nella modalità presentazione, come guasto simulato.
 > - Nulla impedisce un cavo tra due dispositivi finali, o da un dispositivo a se stesso. Il motore segue ciò che è disegnato e poi dice perché un pacchetto non può attraversare un dispositivo finale.
-> - Una porta può avere un cavo solo. Un dispositivo con più cavi che porte ha le estremità in più non assegnate.
+> - Una porta può avere un cavo solo, e le sue sottointerfacce lo condividono. Un dispositivo con più cavi che porte ha le estremità in più non assegnate.

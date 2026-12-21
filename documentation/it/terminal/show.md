@@ -409,7 +409,7 @@ show stp [[of] <switch>]
 show spanning tree [[of] <switch>]
 ```
 
-L'albero su cui lo spanning tree si è assestato: quali porte degli switch portano traffico e quali sono bloccate, perché un anello di switch non si passi un frame all'infinito. L'albero è uno solo per tutte le VLAN. Il motore lo ricava dal disegno com'è in questo momento, quindi c'è appena cambia un cavo o un'impostazione, senza tempi di assestamento. Che cosa lo decide, e i comandi che lo impostano, sono in [spanning-tree](interfaces-and-vlans.md#spanning-tree).
+L'albero su cui lo spanning tree si è assestato: quali porte degli switch portano traffico e quali sono bloccate, perché un anello di switch non si passi una trama all'infinito. L'albero è uno solo per tutte le VLAN. Il motore lo ricava dal disegno com'è in questo momento, quindi c'è appena cambia un cavo o un'impostazione, senza tempi di assestamento. Che cosa lo decide, e i comandi che lo impostano, sono in [spanning-tree](interfaces-and-vlans.md#spanning-tree).
 
 Per tutto il disegno la risposta ha tre parti. Prima le radici, una per ogni parte del disegno che è collegata: la sua priorità, il suo indirizzo e quanti switch ha. Poi una riga per ogni switch che partecipa, e poi una riga per ognuna delle sue porte il cui cavo è attivo:
 

@@ -95,7 +95,7 @@ export const importExport: Dictionary['importExport'] = {
     subAddressNotValid: (portId: number, vlan: number, address: string) =>
       `Port ${portId}.${vlan}: invalid IP address "${address}"`,
     subPoolIncomplete: (portId: number, vlan: number) =>
-      `Port ${portId}.${vlan}: DHCP server without first or last address, ignored`,
+      `Port ${portId}.${vlan}: DHCP server without a first or a last address, ignored`,
     subinterfacesIgnored: (deviceName: string) =>
       `${deviceName}: sub-interfaces only work on a router or a firewall; they are kept but ignored`,
     forwardVlanNotValid: (deviceName: string, number: number, value: string) =>

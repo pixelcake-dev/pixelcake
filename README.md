@@ -79,6 +79,7 @@ FW-1: rule 1 added — allow web from untrust to 192.168.20.10
 
 pixelcake> ping Web-01 from Ext
 Pinging Web-01 (192.168.20.10) from Ext...
+Request timed out.
 Ping failed (blocked): request: firewall FW-1: no rule matches, zone policy untrust → trust denied
   dropped at: FW-1
 ```
@@ -156,8 +157,9 @@ Opened from a presentation (the “Export image” button on its bar), it shows 
 ## What it does not do
 
 - **It is not a packet-level simulator.** There is no ARP, MAC learning or dynamic routing. The time of a ping is worked out from its path, with typical values for each cable (its medium and its length) and each device crossed: there is no bandwidth, no queue or congestion, no jitter and no loss.
-- **Routes are static.** A router knows the networks it is attached to and the routes you wrote. Router sub-interfaces are not modelled: routing between VLANs needs a router port in each.
+- **Routes are static.** A router knows the networks it is attached to and the routes you wrote. It routes between VLANs with a port in each, or with sub-interfaces on one port (a router on a stick); a switch does not route, as there is no layer 3 switch.
 - **A backup route takes over only when the line is seen to be down.** That is, when the interface of the main route has no working cable left: cut, the device at the other end down, or the port at the other end switched off. A next hop that dies behind a switch is not noticed, as with a plain static route on real hardware, and the traffic is lost there. A host has one gateway per network card: there is no gateway redundancy protocol.
+- **ICMP has three errors.** A router or a firewall that cannot forward a packet answers net unreachable, host unreachable or time exceeded, and nothing else: there are no redirects and no "packet too big". A drop by a firewall rule or by the Internet is reported to nobody, and the ping prints `Request timed out.` before the reason. `traceroute` sends echo requests only, no UDP or TCP probes, and after such a drop it prints `* * *` once and stops, where a real one goes on to hop 30.
 - **Simulated failures are not saved.** They belong to the presentation and are gone when it ends.
 - **Firewall rules know four services**: ping, web, email and DNS. There are no port numbers, and traffic addressed to the firewall itself is not filtered.
 - **Spanning tree is one tree for all the VLANs**, as it is once it has settled. There is no tree for each VLAN (PVST+, MST), no cost or priority written on a port, and no link aggregation: of two cables between the same two switches, one is blocked.

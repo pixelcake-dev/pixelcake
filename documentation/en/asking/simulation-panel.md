@@ -50,7 +50,7 @@ The answer is on the board, in three ways.
 - **The lamp.** When the packet has got to the end of its way, one device says how the question ended: the device that answers turns **green**, or the device where the question stops turns **red**. The one that answers is the destination.
 - **The reason.** When the question does not arrive, a notice says so. Its title names the kind of traffic (`Ping simulation failed`; in the Italian interface, `Simulazione Ping fallita`), and under it the reason, as the engine gives it: `request: firewall FW-Edge: no rule matches, zone policy dmz → trust denied`. It begins with the leg that failed and names the device, the port, the route or the rule. The reasons are in English in both languages; [the reasons and the notes](how-the-engine-decides.md#reasons) explains how to read them.
 
-A packet that stops does not disappear at once: it travels as far as the device that drops it and stays there, and that device is the one that turns red.
+A packet that stops does not disappear at once: it travels as far as the device that drops it. When a router sends an [error](how-the-engine-decides.md#icmp-errors) about it, the error then sets off from that router as a red packet, and goes back along the cables to the device that sent the packet: the source, or the destination when the packet dropped is the reply. An error that is dropped on its way back goes as far as it gets. When nobody sends an error, as when a firewall rule drops the packet, nothing goes back: a real sender would wait, and its question would time out. At the end, the device where the packet stopped turns red.
 
 Two cases leave no packet. A question that stops on the sender itself, because it is down or has no way out, turns the sender red and says why, with no packet. A question that cannot even be tried, because a device has no address or no cable joins the two, gives the notice and no lamp.
 
@@ -70,6 +70,7 @@ The answer is not saved with the project. It is part of the picture if you [expo
 
 > [!LIMITS]
 > - The panel shows the reason of a stop, and nothing of the notes of an answer that arrives (a firewall that allowed, a backup route taken, an address translated). They are in the terminal and in presentation mode.
+> - The panel does not name the error that comes back: the red packet shows its way. `ping` in the terminal and the “Path” of presentation mode name it.
 > - Devices are chosen from the lists, never by name or address typed into a field: a name that DNS would resolve is a question for the terminal.
 > - One question at a time, and one packet on the board.
 > - “File download (FTP)” is a request and a reply like a web page: there is no file, no size and no transfer time.

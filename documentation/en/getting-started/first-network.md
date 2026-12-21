@@ -110,7 +110,7 @@ Browse failed (blocked): HTTP request: firewall Firewall-1: no rule allows it, a
   dropped at: Firewall-1
 ```
 
-The two notes under the first answer say that no port of the firewall is in a security zone, so only the rules decide. The reason of the second answer is the one the notice showed.
+The two notes under the first answer say that no port of the firewall is in a security zone, so only the rules decide. The second answer starts with what PC-1 itself sees, `Request timed out.`: a firewall that drops a packet by a rule tells nobody ([drops nobody reports](../asking/how-the-engine-decides.md#silent-drops)). The reason under it is the one the notice showed.
 
 The rule brings one more thing with it, and `add rule` says so in its last lines: a firewall that has a rule, and cannot tell the zones of a crossing, blocks what no rule allows, as a router with an access list does. Firewall-1 has no zones, so the page that PC-1 asks of Server-1 stops there too: no rule allows it. A rule that allows it, above or below the first, opens it again; so does putting the two ports in zones, so that the zone policy decides ([Firewall zones and rules](../services/firewall.md#zones)).
 

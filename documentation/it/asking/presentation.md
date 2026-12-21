@@ -52,6 +52,8 @@ Quando ci sono guasti, il pannello dice anche che cosa darebbe la stessa domanda
 
 Il **«Percorso»** segue il pacchetto salto per salto, un blocco per ogni tratto, con ciò che ha fatto ogni dispositivo, e sotto le note del motore: un firewall che ha permesso, un indirizzo tradotto, una rotta di riserva presa. Una risposta che torna per la stessa strada dell'andata è ripiegata in una riga, che si apre con un clic. Mentre il pacchetto viaggia, il passo a cui è arrivato è evidenziato.
 
+Quando un router rimanda un errore su un pacchetto che si ferma, dopo i tratti c'è un blocco in più. Il titolo nomina l'errore, `Messaggio di errore: rete irraggiungibile` (oppure host irraggiungibile, o tempo scaduto). Sotto ci sono il router, il suo indirizzo e il dispositivo a cui va l'errore, come in `Da R-Sede (192.168.1.1) a PC-Sede-1`, poi i dispositivi che l'errore attraversa. Sul disegno l'errore torna indietro in rosso dopo che il pacchetto si è fermato. Un errore che non arriva lo dice, `Il messaggio di errore non arriva a PC-Sede-1.`, e dà il motivo. Quando nessuno manda un errore, come per una regola del firewall, il blocco non c'è e non torna nulla ([quando un pacchetto viene scartato](how-the-engine-decides.md#icmp-errors)).
+
 ## Simulare un guasto {#failures}
 
 Fai clic su un dispositivo, o su un cavo, e scegli **«Simula un guasto»**. Il dispositivo o il cavo viene segnato sul disegno, ed elencato sotto «Guasti simulati». La risposta, se c'è una domanda, viene calcolata di nuovo e il pacchetto rimandato.
@@ -121,6 +123,8 @@ On the rest of the network
 pixelcake> repair all
 everything is working again
 ```
+
+Con anche R-Riserva spento, R-Sede non ha più nessuna strada verso la filiale. Risponde rete irraggiungibile da 192.168.1.1, la porta da cui è entrato il ping, e sul disegno l'errore torna da R-Sede a PC-Sede-1 in rosso.
 
 ## Limiti {#limits}
 

@@ -26,7 +26,7 @@ I nomi sono quelli dei template, e sono gli stessi nelle due lingue. Che cosa di
 
 - **Il disegno è ciò che distingue un tipo dall'altro.** Un web server e un mail server si distinguono per il simbolo che portano, e per ciò che il motore ne fa: un Mail Server è quello da cui passa la posta elettronica, e un server di qualunque tipo può fare da server DNS (la sua scheda «DNS») o assegnare indirizzi (la sua scheda «DHCP»). La pagina [Template](templates.md) spiega come si crea un tipo.
 - **Un Cloud rappresenta ciò che sta fuori.** Un Cloud chiamato Internet è la rete Internet pubblica: non trasporta indirizzi privati, e un disegno che lo attraversa ha bisogno del NAT. Di ogni altro Cloud si considera che trasporti tutto ciò che gli viene mandato.
-- **Solo i router e i firewall instradano.** Uno switch, un access point o un PC collegato non uniscono mai due reti: ci vuole un router o un firewall con una porta in ciascuna ([Indirizzi e gateway](addresses.md#router-ports)).
+- **Solo i router e i firewall instradano.** Uno switch, un access point o un PC collegato non uniscono mai due reti: ci vuole un router o un firewall con un indirizzo in ciascuna: su una porta per ogni rete, oppure su una porta sola con una sottointerfaccia per ogni VLAN ([Indirizzi e gateway](addresses.md#router-ports), [VLAN](vlans.md#router-on-a-stick)).
 
 ## Aggiungere un dispositivo {#add}
 
