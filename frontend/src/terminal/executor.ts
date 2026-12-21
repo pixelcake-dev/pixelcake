@@ -10,6 +10,7 @@ import { useNetworkStore } from '@/store/networkStore';
 import { usePresentationStore } from '@/store/presentationStore';
 import { dictionaryOf } from '@/i18n';
 import { portOverlapsSubinterface, subinterfaceProblems } from '@/utils/interfaceProblems';
+import { isBlankPool, tidyPool } from '@/utils/dhcpLabels';
 import { impactOf } from '@/utils/impactMemo';
 import type { SimulationOutcome } from '@/store/simulationStore';
 import { flowOutcome, traceOutcome } from '@/utils/answerOutcome';
@@ -1802,24 +1803,55 @@ function without<T extends object>(source: T, ...keys: Array<keyof T>): T {
   return copy;
 }
 
+/** The device with one of its ports as given; nothing is written */
+function withPort(device: NetworkDevice, port: Port): NetworkDevice {
+  return { ...device, ports: (device.ports ?? []).map((p) => (p.id === port.id ? port : p)) };
+}
+
+/** The device with one of its cards as given; nothing is written */
+function withNic(device: NetworkDevice, nic: NetworkInterfaceCard): NetworkDevice {
+  return { ...device, nics: (device.nics ?? []).map((n) => (n.id === nic.id ? nic : n)) };
+}
+
 function savePort(device: NetworkDevice, port: Port): void {
-  const ports = (device.ports ?? []).map((p) => (p.id === port.id ? port : p));
-  useNetworkStore.getState().updateDevice(device.id, { ports });
+  useNetworkStore.getState().updateDevice(device.id, { ports: withPort(device, port).ports });
 }
 
 function saveNic(device: NetworkDevice, nic: NetworkInterfaceCard): void {
-  const nics = (device.nics ?? []).map((n) => (n.id === nic.id ? nic : n));
-  useNetworkStore.getState().updateDevice(device.id, { nics });
+  useNetworkStore.getState().updateDevice(device.id, { nics: withNic(device, nic).nics });
 }
 
-/** Change one sub-interface of the device (its port saves it with the rest) */
-function saveSub(device: NetworkDevice, iface: SubInterfaceView, change: (sub: SubInterface) => SubInterface): void {
+/** The device with one of its sub-interfaces changed; nothing is written */
+function withSub(device: NetworkDevice, iface: SubInterfaceView, change: (sub: SubInterface) => SubInterface): NetworkDevice {
   const ports = (device.ports ?? []).map((p) =>
     p.id === iface.port.id
       ? { ...p, subinterfaces: (p.subinterfaces ?? []).map((s) => (s.vlan === iface.vlan ? change(s) : s)) }
       : p
   );
-  useNetworkStore.getState().updateDevice(device.id, { ports });
+  return { ...device, ports };
+}
+
+/** Change one sub-interface of the device (its port saves it with the rest) */
+function saveSub(device: NetworkDevice, iface: SubInterfaceView, change: (sub: SubInterface) => SubInterface): void {
+  useNetworkStore.getState().updateDevice(device.id, { ports: withSub(device, iface, change).ports });
+}
+
+/**
+ * Why the DHCP pool of an interface would not work once the device is as in
+ * `after` (the address of the interface changed or taken away), in the words
+ * `interface … pool` refuses a pool with, and how to go on; undefined when it
+ * has no pool, or its pool still fits
+ */
+function poolRefusal(after: NetworkDevice, key: string, ifaceId: string): TerminalLine[] | undefined {
+  const iface = listInterfaces(after).find((candidate) => candidate.key === key);
+  const pool = iface ? poolOf(iface) : undefined;
+  if (!iface || !pool || isBlankPool(pool)) return undefined;
+  const problem = poolProblem(after, iface, tidyPool(pool));
+  if (!problem) return undefined;
+  return [
+    err(problem.text),
+    muted(`  change the pool first, or take it away: interface ${ifaceId} pool none on ${after.label}`),
+  ];
 }
 
 /** Keep the pool of an interface, whatever it is: a port, a sub-interface, a card; none takes it away */
@@ -1994,22 +2026,28 @@ function runSubinterface(
 
     case 'ip': {
       if (setting.address === null) {
-        saveSub(draft, iface, (sub) => without(sub, 'ip', 'subnet'));
+        // (a pool hands out the network of its interface: with no address it has none)
+        const cleared = (sub: SubInterface) => without(sub, 'ip', 'subnet');
+        const refused = poolRefusal(withSub(draft, iface, cleared), iface.key, ifaceId);
+        if (refused) return refused;
+        saveSub(draft, iface, cleared);
         return [ok(`${name} has no address now`)];
       }
       if (!isValidIP(setting.address)) return [err(`"${setting.address}" is not a valid IPv4 address`)];
       const subnet = setting.prefix !== undefined ? prefixToMask(setting.prefix) : iface.subnet || DEFAULT_MASK;
       // Its network must be its own: not one another interface of the device is on
       const address: SubInterface = { ...iface.sub, ip: setting.address, subnet };
-      const ports = (draft.ports ?? []).map((p) =>
-        p.id === id.portId ? { ...p, subinterfaces: (p.subinterfaces ?? []).map((s) => (s.vlan === id.vlan ? address : s)) } : p
-      );
+      const after = withSub(draft, iface, () => address);
+      const ports = after.ports ?? [];
       const changed = ports.find((p) => p.id === id.portId) as Port;
       const index = (changed.subinterfaces ?? []).findIndex((s) => s.vlan === id.vlan);
       const problems = subinterfaceProblems(device.type, ports, changed, index, device.nics ?? [], dictionaryOf('en'));
       const problem = problems.address ?? problems.overlap;
       if (problem) return [err(problem)];
-      saveSub(draft, iface, (sub) => ({ ...sub, ip: setting.address ?? undefined, subnet }));
+      // and its pool must still fit it
+      const refused = poolRefusal(after, iface.key, ifaceId);
+      if (refused) return refused;
+      saveSub(draft, iface, () => address);
       return [
         ok(`${name}: ${setting.address} / ${subnet}`),
         ...duplicateAddressWarning(setting.address, device, topo),
@@ -2111,27 +2149,40 @@ function runInterface(
       // A card on DHCP has no address of its own to clear, and one written
       // by hand takes it off DHCP
       const wasOnDhcp = iface.kind === 'nic' && iface.nic.dhcp === true;
+      // The pool of the interface hands out its network: it must still fit
+      // it, or have it at all (`after` is the device once changed)
+      const save = (after: NetworkDevice): TerminalLine[] | undefined => {
+        const refused = poolRefusal(after, iface.key, ifaceId);
+        if (refused) return refused;
+        useNetworkStore.getState().updateDevice(device.id, iface.kind === 'port' ? { ports: after.ports } : { nics: after.nics });
+        return undefined;
+      };
       if (setting.address === null) {
         if (wasOnDhcp) {
           return [muted(`${name} takes its address from DHCP: "interface ${ifaceId} dhcp off" to stop`)];
         }
-        if (iface.kind === 'port') savePort(device, without(iface.port, 'ip', 'subnet'));
-        else saveNic(device, { ...iface.nic, ip: '' });
-        return [ok(`${name} has no address now`)];
+        const refused = save(
+          iface.kind === 'port'
+            ? withPort(device, without(iface.port, 'ip', 'subnet'))
+            : withNic(device, { ...iface.nic, ip: '' })
+        );
+        return refused ?? [ok(`${name} has no address now`)];
       }
       if (!isValidIP(setting.address)) return [err(`"${setting.address}" is not a valid IPv4 address`)];
       // The mask: the prefix typed, else the one already there, else /24
       const subnet =
         setting.prefix !== undefined ? prefixToMask(setting.prefix) : iface.subnet || DEFAULT_MASK;
+      let after: NetworkDevice;
       if (iface.kind === 'port') {
         // Its network must not be that of a sub-interface of the device
-        const port: Port = { ...iface.port, ip: setting.address, subnet };
-        const ports = (device.ports ?? []).map((p) => (p.id === port.id ? port : p));
-        const overlap = portOverlapsSubinterface(device.type, ports, port.id, dictionaryOf('en'));
+        after = withPort(device, { ...iface.port, ip: setting.address, subnet });
+        const overlap = portOverlapsSubinterface(device.type, after.ports ?? [], iface.port.id, dictionaryOf('en'));
         if (overlap) return [err(overlap)];
-        savePort(device, port);
-      } else if (wasOnDhcp) saveNic(device, { ...without(iface.nic, 'dhcp'), ip: setting.address, subnet });
-      else saveNic(device, { ...iface.nic, ip: setting.address, subnet });
+      } else {
+        after = withNic(device, { ...(wasOnDhcp ? without(iface.nic, 'dhcp') : iface.nic), ip: setting.address, subnet });
+      }
+      const refused = save(after);
+      if (refused) return refused;
       return [
         ok(`${name}: ${setting.address} / ${subnet}`),
         ...(wasOnDhcp ? [muted(`  ${name} no longer takes its address from DHCP`)] : []),

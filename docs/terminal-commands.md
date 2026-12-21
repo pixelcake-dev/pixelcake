@@ -363,7 +363,9 @@ worked out from the drawing**, the same way every time.
   firewall, or a card of a server. With the address the server hands out the
   mask of its interface and a gateway: the one written in the pool, else the
   address of the port itself on a router or firewall, else none (and the
-  clients then talk inside their network only).
+  clients then talk inside their network only). While it has a pool, the
+  interface keeps an address the pool fits: `ip` with one it no longer fits,
+  and `ip none`, are refused until the pool is changed or taken away.
 - **Who answers whom.** A card is served by a pool whose interface is on the
   same network: reached across switches and access points, VLAN by VLAN,
   through ports and cables that are up. A router does not pass the request on

@@ -11,6 +11,7 @@ import { usePresentationStore } from '@/store/presentationStore';
 import { setLanguage } from '@/i18n';
 import { parseProjectFile } from '@/utils/projectFile';
 import { firstInterfaceProblem } from '@/utils/interfaceProblems';
+import { firstPoolProblem } from '@/utils/dhcpLabels';
 import fixture from '../../../documentation/fixtures/building-router-on-a-stick.pixelcake.json?raw';
 
 vi.mock('sonner', () => ({
@@ -198,6 +199,29 @@ describe('interface <port>.<vlan> …', () => {
   it('clears an address', () => {
     expect(say('interface 1.30 ip none on R-1')).toEqual(['port 1.30 on R-1 has no address now']);
     expect(subs('R-1')!.find((s) => s.vlan === 30)!.ip).toBeUndefined();
+  });
+
+  it('keeps the address its DHCP pool is in, and says how to go on', () => {
+    const hint = '  change the pool first, or take it away: interface 1.10 pool none on R-1';
+    expect(say('interface 1.10 ip 192.168.50.1/24 on R-1')).toEqual([
+      '192.168.10.100 is outside 192.168.50.0/24, the network of port 1.10 on R-1',
+      hint,
+    ]);
+    // a narrower network the pool no longer fits
+    expect(say('interface 1.10 ip 192.168.10.1/25 on R-1')).toEqual([
+      '192.168.10.199 is outside 192.168.10.0/25, the network of port 1.10 on R-1',
+      hint,
+    ]);
+    expect(say('interface 1.10 ip none on R-1')).toEqual([
+      'port 1.10 on R-1 has no address: a pool hands out the network of its interface',
+      hint,
+    ]);
+    expect(subs('R-1')!.find((s) => s.vlan === 10)).toMatchObject({ ip: '192.168.10.1', subnet: '255.255.255.0' });
+    expect(firstPoolProblem(device('R-1'))).toBeUndefined();
+    // an address the pool still fits is taken; with no pool, any
+    expect(say('interface 1.10 ip 192.168.10.2/24 on R-1')).toEqual(['port 1.10 on R-1: 192.168.10.2 / 255.255.255.0']);
+    say('interface 1.10 pool none on R-1');
+    expect(say('interface 1.10 ip 192.168.50.1/24 on R-1')).toEqual(['port 1.10 on R-1: 192.168.50.1 / 255.255.255.0']);
   });
 
   it('refuses what a sub-interface has not', () => {
