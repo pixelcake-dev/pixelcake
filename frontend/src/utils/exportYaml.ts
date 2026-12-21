@@ -14,6 +14,7 @@ import type {
   NetworkInterfaceCard,
   Port,
   PortForward,
+  SubInterface,
   StaticRoute,
 } from '@/types';
 import { boundInterface } from '@/engine/interfaces';
@@ -76,6 +77,26 @@ function serializePool(pool: DhcpPool, level: number): string[] {
   return lines;
 }
 
+/**
+ * The sub-interfaces of a port (a router on a stick) as YAML lines: one item
+ * each, the VLAN first. It is also its number, so a forward names it with
+ * `interface` and `vlan` and never as `1.10`, which YAML reads as 1.1.
+ */
+function serializeSubinterfaces(subinterfaces: SubInterface[], level: number): string[] {
+  const lines = [`${indent(level)}  subinterfaces:`];
+  for (const sub of subinterfaces) {
+    lines.push(`${indent(level + 2)}- vlan: ${sub.vlan}`);
+    if (sub.enabled !== undefined) lines.push(`${indent(level + 2)}  enabled: ${sub.enabled}`);
+    if (sub.ip) lines.push(`${indent(level + 2)}  ip: ${yamlValue(sub.ip)}`);
+    if (sub.subnet) lines.push(`${indent(level + 2)}  subnet: ${yamlValue(sub.subnet)}`);
+    if (sub.nat) lines.push(`${indent(level + 2)}  nat: true`);
+    if (sub.dhcpServer) lines.push(...serializePool(sub.dhcpServer, level + 2));
+    if (sub.securityZone) lines.push(`${indent(level + 2)}  security_zone: ${yamlValue(sub.securityZone)}`);
+    if (sub.description) lines.push(`${indent(level + 2)}  description: ${yamlValue(sub.description)}`);
+  }
+  return lines;
+}
+
 /** Serialize a port to YAML lines */
 function serializePort(port: Port, level: number): string[] {
   const lines: string[] = [];
@@ -98,7 +119,11 @@ function serializePort(port: Port, level: number): string[] {
   if (port.dhcpServer) lines.push(...serializePool(port.dhcpServer, level));
   if (port.securityZone) lines.push(`${indent(level)}  security_zone: ${yamlValue(port.securityZone)}`);
   if (port.ips) lines.push(`${indent(level)}  ips: true`);
+  if (port.nativeVlan !== undefined) lines.push(`${indent(level)}  native_vlan: ${port.nativeVlan}`);
   if (port.description) lines.push(`${indent(level)}  description: ${yamlValue(port.description)}`);
+  if (port.subinterfaces && port.subinterfaces.length > 0) {
+    lines.push(...serializeSubinterfaces(port.subinterfaces, level));
+  }
   return lines;
 }
 
@@ -151,6 +176,7 @@ function serializeForward(forward: PortForward, level: number): string[] {
   const lines: string[] = [];
   lines.push(`${indent(level)}- service: ${yamlValue(forward.service)}`);
   lines.push(`${indent(level)}  interface: ${forward.port}`);
+  if (forward.vlan !== undefined) lines.push(`${indent(level)}  vlan: ${forward.vlan}`);
   lines.push(`${indent(level)}  to: ${yamlValue(forward.to)}`);
   if (forward.enabled === false) lines.push(`${indent(level)}  enabled: false`);
   if (forward.description) {

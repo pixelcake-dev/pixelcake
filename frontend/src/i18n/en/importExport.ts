@@ -86,6 +86,20 @@ export const importExport: Dictionary['importExport'] = {
       `Port ${portId}: invalid IP address "${address}"`,
     portVlanOutOfRange: (portId: number, values: string) =>
       `Port ${portId}: VLAN ${values} out of range (1–4094), left out`,
+    portNativeVlanNotValid: (portId: number, value: string) =>
+      `Port ${portId}: native VLAN ${value} out of range (1–4094), left out`,
+    subVlanNotValid: (portId: number, value: string) =>
+      `Port ${portId}: sub-interface with VLAN "${value}" out of range (1–4094), left out`,
+    subVlanRepeated: (portId: number, vlan: number) =>
+      `Port ${portId}: VLAN ${vlan} has more than one sub-interface, the later ones left out`,
+    subAddressNotValid: (portId: number, vlan: number, address: string) =>
+      `Port ${portId}.${vlan}: invalid IP address "${address}"`,
+    subPoolIncomplete: (portId: number, vlan: number) =>
+      `Port ${portId}.${vlan}: DHCP server without first or last address, ignored`,
+    subinterfacesIgnored: (deviceName: string) =>
+      `${deviceName}: sub-interfaces only work on a router or a firewall; they are kept but ignored`,
+    forwardVlanNotValid: (deviceName: string, number: number, value: string) =>
+      `${deviceName}: port forward ${number}: VLAN "${value}" out of range (1–4094), left out`,
     deviceVlanOutOfRange: (deviceName: string, values: string) =>
       `${deviceName}: VLAN ${values} out of range (1–4094), left out`,
     connectionVlanOutOfRange: (number: number, values: string) =>

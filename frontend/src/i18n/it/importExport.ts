@@ -84,6 +84,20 @@ export const importExport = {
     portAddressNotValid: (portId: number, address: string) => `Porta ${portId}: IP "${address}" non valido`,
     portVlanOutOfRange: (portId: number, values: string) =>
       `Porta ${portId}: VLAN ${values} fuori intervallo (1–4094), non importata`,
+    portNativeVlanNotValid: (portId: number, value: string) =>
+      `Porta ${portId}: VLAN nativa ${value} fuori intervallo (1–4094), non importata`,
+    subVlanNotValid: (portId: number, value: string) =>
+      `Porta ${portId}: sottointerfaccia con VLAN "${value}" fuori intervallo (1–4094), non importata`,
+    subVlanRepeated: (portId: number, vlan: number) =>
+      `Porta ${portId}: la VLAN ${vlan} ha più di una sottointerfaccia, le successive non sono importate`,
+    subAddressNotValid: (portId: number, vlan: number, address: string) =>
+      `Porta ${portId}.${vlan}: IP "${address}" non valido`,
+    subPoolIncomplete: (portId: number, vlan: number) =>
+      `Porta ${portId}.${vlan}: server DHCP senza primo o ultimo indirizzo, ignorato`,
+    subinterfacesIgnored: (deviceName: string) =>
+      `${deviceName}: le sottointerfacce funzionano solo su un router o un firewall; restano nel disegno ma sono ignorate`,
+    forwardVlanNotValid: (deviceName: string, number: number, value: string) =>
+      `${deviceName}: inoltro di porta ${number}: VLAN "${value}" fuori intervallo (1–4094), non importata`,
     deviceVlanOutOfRange: (deviceName: string, values: string) =>
       `${deviceName}: VLAN ${values} fuori intervallo (1–4094), non importata`,
     connectionVlanOutOfRange: (number: number, values: string) =>

@@ -48,12 +48,20 @@ export interface ProjectTemplates {
 }
 
 export const PROJECT_FILE_FORMAT = 'pixelcake-project';
-export const PROJECT_FILE_VERSION = 1;
+/**
+ * The newest version this app reads. A file is written as version 1 unless
+ * the drawing uses something version 1 readers would get wrong (see
+ * `projectFileVersion` in utils/projectFile.ts and docs/project-file.md).
+ */
+export const PROJECT_FILE_VERSION = 2;
 
-/** The content of a `.pixelcake.json` file, version 1 */
+/** The versions a project file is written in */
+export type ProjectFileVersion = 1 | 2;
+
+/** The content of a `.pixelcake.json` file, version 1 or 2 */
 export interface ProjectFile {
   format: typeof PROJECT_FILE_FORMAT;
-  version: typeof PROJECT_FILE_VERSION;
+  version: ProjectFileVersion;
   name: string;
   description: string;
   /** ISO 8601 timestamp of the save */

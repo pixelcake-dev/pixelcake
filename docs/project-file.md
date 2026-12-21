@@ -1,10 +1,17 @@
-# PixelCake project file, version 1
+# PixelCake project file, versions 1 and 2
 
 A PixelCake project is saved as a single JSON file with the extension
 `.pixelcake.json`. The file is UTF-8, pretty-printed with two spaces, and ends
 with a newline. It holds the whole project: its canvases with their devices
 and connections, the project-wide network settings and the custom templates
 the project may use.
+
+There are two versions. A project is written as version 2 only when the
+drawing uses something a version 1 reader would get wrong (sub-interfaces, a
+native VLAN other than 1, a port forward with a `vlan`; see
+[Versioning](#versioning)); every other project is written as version 1, so
+the applications that only know version 1 still open it. The application
+reads both.
 
 The reference implementation is `frontend/src/utils/projectFile.ts`
 (`serializeProject`, `parseProjectFile`); the TypeScript types are in
@@ -94,7 +101,7 @@ The reference implementation is `frontend/src/utils/projectFile.ts`
 | Field | Type | Meaning |
 |-------|------|---------|
 | `format` | string | Always `"pixelcake-project"`. |
-| `version` | integer | Version of this format. This document describes `1`. |
+| `version` | integer | Version of this format: `1`, or `2` when the drawing uses sub-interfaces, a native VLAN other than 1 or a port forward with a `vlan`. This document describes both. |
 | `name` | string | Project name. |
 | `description` | string | Free text, may be empty. |
 | `savedAt` | string | When the file was written, ISO 8601 in UTC. Informational. |
@@ -173,6 +180,24 @@ Port:
 | `dhcpServer` | object | Optional (routers, firewalls). DHCP server for the network of this port: the pool it hands out, see below. |
 | `securityZone` | `trust`, `untrust`, `dmz` | Optional (firewalls). The zone the firewall policy and rules refer to. |
 | `ips` | boolean | Optional (firewalls). Kept as documentation. |
+| `subinterfaces` | array | Optional (routers, firewalls). A router on a stick: one logical interface for each VLAN that reaches this port tagged, see below. Written in version 2. On any other device the list is kept and ignored. |
+| `nativeVlan` | integer | Optional (switch trunks). The VLAN whose frames cross the cable untagged, from 1 to 4094. A trunk without it has VLAN 1 as native. Written in version 2 when it is not 1. |
+
+Sub-interface (an item of `subinterfaces`; its `vlan` is also its number: VLAN
+10 on port 1 is "port 1.10"):
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `vlan` | integer | From 1 to 4094, unique on the port. Frames tagged with it that reach the port belong to this interface, and what it sends leaves the port tagged with it. |
+| `enabled` | boolean | Optional. `false` switches the sub-interface off; it is on when the field is missing. A disabled port disables its sub-interfaces too. |
+| `ip`, `subnet` | string | Optional. Layer 3 address of the sub-interface: the gateway the hosts of that VLAN point at. |
+| `nat` | boolean | Optional. Source NAT out of this sub-interface, as on a port. |
+| `dhcpServer` | object | Optional. DHCP server for the network of this sub-interface, as on a port. |
+| `securityZone` | `trust`, `untrust`, `dmz` | Optional (firewalls). |
+| `description` | string | Optional. |
+
+The untagged traffic of a port that has sub-interfaces belongs to the `ip`
+and `subnet` of the port itself.
 
 NIC:
 
@@ -235,6 +260,7 @@ Port forward:
 | `id` | string | Unique within the device, e.g. `forward-1`. |
 | `service` | `any`, `ping`, `web`, `email`, `dns` | The traffic it takes. |
 | `port` | integer | The port whose address is published: what arrives for that address, for the service, is forwarded. |
+| `vlan` | integer | Optional, from 1 to 4094. With it, the address published is the one of the sub-interface of that VLAN on the port. Written in version 2. |
 | `to` | string | The address the traffic is sent on to. |
 | `enabled` | boolean | Optional. `false` switches the forward off; a forward is on when the field is missing. |
 | `description` | string | Optional. |
@@ -380,6 +406,7 @@ Everything else is repaired, and each repair is reported to the user:
 | A device without `label`, `ip`, `subnet`, `gateway` or `position`, or with invalid entries in `ports` / `nics` | Completed: `label` becomes the id, addresses become empty, `position` becomes `0, 0`, invalid interface entries are dropped. |
 | A `notes` that is not text | Dropped: the device keeps everything else. |
 | A route without `id`, `destination` or `nextHop`; a rule without `id`, with an `action` other than `allow` / `deny`, an unknown `service`, or no `source` / `destination`; a port forward without `id`, with an unknown `service`, a `port` that is not an integer, or no `to` | Dropped: the other routes, rules and forwards keep their order. |
+| A sub-interface that is not an object, or whose `vlan` is not an integer from 1 to 4094, or repeats the `vlan` of an earlier one on the same port; a `dhcpServer` of a sub-interface that is not readable (as for a port); a `subinterfaces` that is not an array; a `nativeVlan` that is not an integer from 1 to 4094; a port forward whose `vlan` is present and is not an integer from 1 to 4094 | Dropped (the first sub-interface of a VLAN is kept; a port forward with a bad `vlan` is dropped whole, because without the VLAN it would publish the port itself): the port keeps everything else. |
 | A `dhcpServer` that is not an object, or without `start` or `end` as text, or with a `gateway` or a `dns` that is not text; a `dhcp` that is not a boolean; a `dns` of a NIC that is not text | Dropped: the port or NIC keeps everything else. |
 | A DNS record without `id`, `name` or `address` as text | Dropped: the other records keep their order. |
 | An area that is not an object, or without a `position` or a `size` made of numbers (a `size` of 0 or less included); an `areas` that is not an array | Dropped: there is nothing to draw. |
@@ -438,4 +465,15 @@ A file that is already in this form is read back exactly as it was written.
 `version` is increased when a reader of the previous version could no longer
 read the file correctly. A reader must refuse a file whose `version` is
 greater than the one it implements. New optional fields do not change the
-version.
+version, unless a reader that ignores them would get the drawing wrong.
+
+Version 2 adds sub-interfaces, the native VLAN of a trunk and the `vlan` of a
+port forward. A file is written as version 2 when at least one port has a
+non-empty `subinterfaces` list, or a `nativeVlan` other than 1, or when a
+port forward has a `vlan`; otherwise it is written as version 1, and an
+empty list or a native VLAN of 1 does not count. The version says what the
+file needs, not what the application that saved it could write: a version 1
+reader opens every drawing that does not use the new fields, and a drawing
+that does use them is refused as "newer" instead of being read with its
+VLANs lost. Reading a file gives the version its drawing needs, so a project
+that stops using them is saved as version 1 again.

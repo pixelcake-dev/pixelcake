@@ -18,6 +18,7 @@ import type {
   PortForward,
   NetworkInterfaceCard,
   StaticRoute,
+  SubInterface,
 } from '@/types';
 import type { ConnectionBinding, ConnectionEnd } from '@/engine/interfaces';
 import { tidyNotes } from '@/utils/deviceNotes';
@@ -25,6 +26,8 @@ import { getT } from '@/i18n';
 import { isNameTaken, newDeviceName } from '@/utils/newDevice';
 import { readAreas } from '@/utils/canvasAreas';
 import { fillSwitchMacs, normalizeMac } from '@/utils/switchMac';
+import { isVlanId } from '@/utils/vlanNames';
+import { isL3Type } from '@/engine/topology';
 import { isLinkDelay, isLinkLength, isLinkMedium } from '@/engine/latency';
 
 export interface ImportResult {
@@ -103,6 +106,43 @@ function parsePool(
   return pool;
 }
 
+/**
+ * The sub-interfaces of a port (`subinterfaces`), in file order. One whose
+ * VLAN is missing or outside 1–4094, or that repeats a VLAN of the port, is
+ * left out with a warning; an address that is not one is kept and said.
+ */
+function parseSubinterfaces(list: unknown[], portId: number, warnings: string[]): SubInterface[] {
+  const subinterfaces: SubInterface[] = [];
+  for (const raw of list) {
+    const data = raw !== null && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+    if (!isVlanId(data.vlan)) {
+      warnings.push(words().subVlanNotValid(portId, data.vlan === undefined ? '' : String(data.vlan)));
+      continue;
+    }
+    const vlan = data.vlan;
+    if (subinterfaces.some((sub) => sub.vlan === vlan)) {
+      warnings.push(words().subVlanRepeated(portId, vlan));
+      continue;
+    }
+    const sub: SubInterface = { vlan };
+    if (typeof data.enabled === 'boolean') sub.enabled = data.enabled;
+    if (typeof data.ip === 'string' && data.ip) {
+      if (!isValidIP(data.ip)) warnings.push(words().subAddressNotValid(portId, vlan, data.ip));
+      sub.ip = data.ip;
+    }
+    if (typeof data.subnet === 'string' && data.subnet) sub.subnet = data.subnet;
+    if (typeof data.nat === 'boolean') sub.nat = data.nat;
+    const pool = parsePool(data.dhcp_server, () => words().subPoolIncomplete(portId, vlan), warnings);
+    if (pool) sub.dhcpServer = pool;
+    if (typeof data.security_zone === 'string') {
+      sub.securityZone = data.security_zone as SubInterface['securityZone'];
+    }
+    if (typeof data.description === 'string') sub.description = data.description;
+    subinterfaces.push(sub);
+  }
+  return subinterfaces;
+}
+
 /** Parse a port from YAML data */
 function parsePort(data: Record<string, unknown>, warnings: string[]): Port {
   const port: Port = {
@@ -125,6 +165,16 @@ function parsePort(data: Record<string, unknown>, warnings: string[]): Port {
   if (typeof data.security_zone === 'string') port.securityZone = data.security_zone as Port['securityZone'];
   if (typeof data.ips === 'boolean') port.ips = data.ips;
   if (typeof data.description === 'string') port.description = data.description;
+
+  // The native VLAN of a trunk (outside 1–4094 it is left out, and the warning says so)
+  if (data.native_vlan !== undefined && data.native_vlan !== null) {
+    if (isVlanId(data.native_vlan)) port.nativeVlan = data.native_vlan;
+    else warnings.push(words().portNativeVlanNotValid(port.id, String(data.native_vlan)));
+  }
+  if (Array.isArray(data.subinterfaces)) {
+    const subinterfaces = parseSubinterfaces(data.subinterfaces, port.id, warnings);
+    if (subinterfaces.length > 0) port.subinterfaces = subinterfaces;
+  }
 
   // VLAN - can be number or array
   // (a VLAN outside 1–4094 is left out, and the warning says so)
@@ -240,6 +290,10 @@ function parseForwards(list: unknown[], deviceName: string, warnings: string[]):
       return;
     }
     const forward: PortForward = { id: `forward-${forwards.length + 1}`, service, port, to };
+    if (data.vlan !== undefined && data.vlan !== null) {
+      if (isVlanId(data.vlan)) forward.vlan = data.vlan;
+      else warnings.push(words().forwardVlanNotValid(deviceName, index + 1, String(data.vlan)));
+    }
     if (data.enabled === false) forward.enabled = false;
     if (typeof data.description === 'string') forward.description = data.description;
     forwards.push(forward);
@@ -477,6 +531,10 @@ export function parseYamlTopology(content: string): ImportResult {
         .filter((p): p is Record<string, unknown> => p !== null && typeof p === 'object')
         .map((p) => parsePort(p, warnings));
       device.portCount = device.ports.length;
+      // Sub-interfaces count only on a router or a firewall: elsewhere they are kept and ignored
+      if (!isL3Type(type) && device.ports.some((p) => p.subinterfaces)) {
+        warnings.push(words().subinterfacesIgnored(name));
+      }
     }
 
     // NICs
