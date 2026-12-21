@@ -10,9 +10,8 @@
 
 import { useEffect } from 'react';
 import { useMarkerStore } from '@/store/markerStore';
-import { useConfirmStore } from '@/store/confirmStore';
-import { useUIStore } from '@/store/uiStore';
 import { plainLetter } from '@/utils/shortcutKey';
+import { windowOverBoard } from '@/utils/windowOverBoard';
 
 function isTyping(target: EventTarget | null): boolean {
   return (
@@ -21,19 +20,11 @@ function isTyping(target: EventTarget | null): boolean {
   );
 }
 
-/** True while a window is open over the board, the question included */
-function windowOpen(): boolean {
-  if (useConfirmStore.getState().pending) return true;
-  const { codeTerminal, ...windows } = useUIStore.getState().modals;
-  void codeTerminal;
-  return Object.values(windows).some(Boolean);
-}
-
 export function useMarkerKeys(): void {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat) return;
-      if (isTyping(event.target) || windowOpen()) return;
+      if (isTyping(event.target) || windowOverBoard()) return;
       const marker = useMarkerStore.getState();
       if (event.key === 'Escape') {
         if (!marker.active) return;

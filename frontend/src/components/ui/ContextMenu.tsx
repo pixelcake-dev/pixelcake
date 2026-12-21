@@ -32,12 +32,17 @@ const ContextMenu = () => {
     };
   }, [contextMenuDevice, closeContextMenu]);
 
+  // The window opens on the device as it is saved now: the menu took it when
+  // it opened, and the terminal may have changed it since (a window opened
+  // on the old one would put the old values back when saved). Gone from the
+  // drawing in the meantime, there is nothing to open
   const handleDetails = () => {
-    if (contextMenuDevice) {
-      setInspectorDevice(contextMenuDevice);
-      openModal('inspector');
-      closeContextMenu();
-    }
+    if (!contextMenuDevice) return;
+    const device = useNetworkStore.getState().devices.find((saved) => saved.id === contextMenuDevice.id);
+    closeContextMenu();
+    if (!device) return;
+    setInspectorDevice(device);
+    openModal('inspector');
   };
 
   const handleConsole = () => {

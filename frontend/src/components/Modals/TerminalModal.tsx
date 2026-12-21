@@ -29,6 +29,7 @@ import { executeCommand, type TerminalContext } from '@/terminal/executor';
 import type { TerminalLine } from '@/terminal/types';
 import { useT } from '@/i18n';
 import { useEscapeToClose } from '@/components/ui/useEscapeToClose';
+import { useWindowOverBoard, windowOverBoard } from '@/utils/windowOverBoard';
 
 /** Live diagnostic session: hop lines printed as the packet travels */
 interface LiveSession {
@@ -169,6 +170,10 @@ const TerminalModal = () => {
   const closeModal = useUIStore((state) => state.closeModal);
   const terminalContextDevice = useUIStore((state) => state.terminalContextDevice);
   const terminalCommand = useUIStore((state) => state.terminalCommand);
+  // A window open over the board, or a question: the keyboard is theirs. A
+  // window copies what it shows when it opens and saves it all at once, so a
+  // command typed here behind it would be undone by «Salva» without a word
+  const windowOver = useWindowOverBoard();
 
   const [lines, setLines] = useState<TerminalLine[]>(WELCOME_LINES);
   const [input, setInput] = useState('');
@@ -298,11 +303,11 @@ const TerminalModal = () => {
     useSimulationStore.getState().stopSimulation();
   };
 
-  /** Ctrl+C: abort the running command, real-terminal style */
+  /** Ctrl+C: abort the running command, real-terminal style (not in a window over the board: there it copies) */
   useEffect(() => {
     if (!isBusy) return;
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
-      if (e.ctrlKey && e.key.toLowerCase() === 'c') {
+      if (e.ctrlKey && e.key.toLowerCase() === 'c' && !windowOverBoard()) {
         e.preventDefault();
         interrupt();
       }
@@ -311,9 +316,10 @@ const TerminalModal = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isBusy]);
 
-  // Hand focus back to the prompt when a command completes
+  // Hand focus back to the prompt when a command completes, unless a window
+  // has been opened over the board meanwhile: the keyboard stays there
   useEffect(() => {
-    if (!isBusy && isOpen) {
+    if (!isBusy && isOpen && !windowOverBoard()) {
       inputRef.current?.focus();
     }
   }, [isBusy, isOpen]);
@@ -505,6 +511,8 @@ const TerminalModal = () => {
       data-testid="terminal-window"
       role="dialog"
       aria-label={t.terminal.title}
+      // (out of reach of the keyboard, Tab included, while a window is over the board)
+      inert={windowOver}
       style={{
         position: 'fixed',
         left: geometry.x,

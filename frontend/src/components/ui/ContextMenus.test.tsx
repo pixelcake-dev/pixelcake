@@ -82,6 +82,29 @@ describe('context menus', () => {
       expect(useUIStore.getState().contextMenuDevice).toBeNull();
     });
 
+    it('"Dettagli (modifica)" opens the device as it is now, changed while the menu was open (from the terminal, say)', () => {
+      const { device } = openOn('PC-1');
+      useNetworkStore.getState().updateDevice(device.id, { gateway: '192.168.1.254' });
+
+      fireEvent.click(screen.getByText('Dettagli (modifica)'));
+
+      expect(useUIStore.getState().inspectorDevice?.gateway).toBe('192.168.1.254');
+      expect(useUIStore.getState().inspectorDevice).toEqual(
+        useNetworkStore.getState().devices.find((d) => d.id === device.id)
+      );
+    });
+
+    it('"Dettagli (modifica)" on a device deleted while the menu was open opens nothing', () => {
+      const { device } = openOn('PC-1');
+      useNetworkStore.getState().removeDevice(device.id);
+
+      fireEvent.click(screen.getByText('Dettagli (modifica)'));
+
+      expect(useUIStore.getState().modals.inspector).toBe(false);
+      expect(useUIStore.getState().inspectorDevice).toBeNull();
+      expect(useUIStore.getState().contextMenuDevice).toBeNull();
+    });
+
     it('"Console" opens the terminal on the device', () => {
       openOn('PC-1');
 

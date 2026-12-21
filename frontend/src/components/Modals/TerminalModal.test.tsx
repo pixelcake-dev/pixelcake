@@ -12,6 +12,7 @@ import type { ExecutionResult, TerminalContext } from './../../terminal/executor
 import { useUIStore } from '@/store/uiStore';
 import { useSimulationStore } from '@/store/simulationStore';
 import { useNetworkStore } from '@/store/networkStore';
+import { useConfirmStore } from '@/store/confirmStore';
 import type { NetworkDevice } from '@/types/network';
 import TerminalModal from './TerminalModal';
 
@@ -690,6 +691,94 @@ describe('TerminalModal', () => {
     expect(screen.queryByTestId('terminal-busy')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Riga di comando del terminale')).toBeInTheDocument();
     expect(useSimulationStore.getState().isRunning).toBe(false);
+  });
+
+  // A window over the board copies what it shows when it opens and saves it
+  // all with «Salva»: a command typed behind it would be undone without a
+  // word. While one is open, or a question, the keyboard is theirs
+  describe('behind a window open over the board', () => {
+    const setWindow = (open: boolean) =>
+      act(() => {
+        useUIStore.setState((state) => ({ modals: { ...state.modals, inspector: open } }));
+      });
+    const startTrace = (input: HTMLInputElement) => {
+      executeCommandMock.mockImplementationOnce((_rawInput, context) => ({
+        lines: [{ text: 'Pinging...', tone: 'muted' }],
+        context,
+        liveTrace: {
+          animationPath: ['dev-0', 'dev-1'],
+          flowModel: 'ping',
+          hopLines: [{ text: 'hop 1 A', tone: 'normal' }],
+          finalLines: [{ text: 'Ping complete.', tone: 'success' }],
+        },
+      }));
+      typeCommand(input, 'ping b from a');
+      expect(screen.getByTestId('terminal-busy')).toBeInTheDocument();
+    };
+    afterEach(() => {
+      useUIStore.setState((state) => ({ modals: { ...state.modals, inspector: false } }));
+      useConfirmStore.setState({ pending: null });
+      document.querySelectorAll('[data-testid="field-of-the-window"]').forEach((field) => field.remove());
+    });
+
+    it('cannot be reached with the keyboard while a window is open, and can again once it is closed', () => {
+      openTerminal();
+      const terminal = screen.getByTestId('terminal-window');
+      expect(terminal).not.toHaveAttribute('inert');
+
+      setWindow(true);
+      expect(terminal).toHaveAttribute('inert');
+
+      setWindow(false);
+      expect(terminal).not.toHaveAttribute('inert');
+    });
+
+    it('a question counts as a window', () => {
+      openTerminal();
+      act(() => {
+        useConfirmStore.setState({ pending: { title: 'Eliminare PC-1?' } as never });
+      });
+      expect(screen.getByTestId('terminal-window')).toHaveAttribute('inert');
+    });
+
+    it('does not take the keyboard from the window when a command ends behind it', () => {
+      const input = openTerminal();
+      startTrace(input);
+      setWindow(true);
+      // (the user is typing in the window)
+      const field = document.createElement('input');
+      field.dataset.testid = 'field-of-the-window';
+      document.body.appendChild(field);
+      field.focus();
+
+      act(() => {
+        useSimulationStore.getState().stopSimulation();
+      });
+
+      expect(screen.getByText('Ping complete.')).toBeInTheDocument();
+      expect(screen.getByLabelText('Riga di comando del terminale')).not.toHaveFocus();
+      expect(field).toHaveFocus();
+    });
+
+    it('Ctrl+C in a window is the window’s: the command goes on, and stops once the window is closed', () => {
+      const input = openTerminal();
+      startTrace(input);
+      setWindow(true);
+
+      act(() => {
+        fireEvent.keyDown(window, { key: 'c', ctrlKey: true });
+      });
+      expect(screen.queryByText('^C — interrupted')).not.toBeInTheDocument();
+      expect(screen.getByTestId('terminal-busy')).toBeInTheDocument();
+      expect(useSimulationStore.getState().isRunning).toBe(true);
+
+      setWindow(false);
+      act(() => {
+        fireEvent.keyDown(window, { key: 'c', ctrlKey: true });
+      });
+      expect(screen.getByText('^C — interrupted')).toBeInTheDocument();
+      expect(useSimulationStore.getState().isRunning).toBe(false);
+    });
   });
 
   describe('where it opens', () => {

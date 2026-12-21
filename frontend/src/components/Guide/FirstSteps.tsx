@@ -14,11 +14,10 @@
 
 import { useEffect, useState } from 'react';
 import { useGuideStore } from '@/store/guideStore';
-import { useUIStore } from '@/store/uiStore';
 import { useNetworkStore } from '@/store/networkStore';
 import { usePresentationStore } from '@/store/presentationStore';
 import { useMarkerStore } from '@/store/markerStore';
-import { useConfirmStore } from '@/store/confirmStore';
+import { useWindowOverBoard } from '@/utils/windowOverBoard';
 import { useWelcomeShown } from '@/components/useWelcomeShown';
 import GuidedTour from './GuidedTour';
 import FirstTryHint from './FirstTryHint';
@@ -32,11 +31,8 @@ const FirstSteps = () => {
   const dismissFirstTry = useGuideStore(state => state.dismissFirstTry);
   const presenting = usePresentationStore(state => state.active);
   const markerActive = useMarkerStore(state => state.active);
-  const asking = useConfirmStore(state => state.pending !== null);
-  // (the terminal floats beside the board: it is not a window in the way)
-  const windowOpen = useUIStore(state =>
-    Object.entries(state.modals).some(([name, isOpen]) => isOpen && name !== 'codeTerminal')
-  );
+  // (a window or a question; the terminal floats beside the board: it is not a window in the way)
+  const windowOver = useWindowOverBoard();
   const namesOnBoard = useNetworkStore(state =>
     firstTry
       ? state.devices.some(device => device.label === firstTry.from) &&
@@ -50,7 +46,7 @@ const FirstSteps = () => {
     if (welcomeShown) setWelcomeWasShown(true);
   }, [welcomeShown]);
 
-  const quiet = !presenting && !markerActive && !asking && !windowOpen;
+  const quiet = !presenting && !markerActive && !windowOver;
   const welcomeLeft = welcomeWasShown && !welcomeShown;
   // The tour is on screen, or on its way: what comes after it waits
   const tourComing = tourOpen || (tourDue && welcomeWasShown);

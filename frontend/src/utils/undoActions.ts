@@ -12,9 +12,8 @@
 
 import { beginGesture, endGesture, redo, undo } from '@/store/historyStore';
 import { usePresentationStore } from '@/store/presentationStore';
-import { useConfirmStore } from '@/store/confirmStore';
-import { useUIStore } from '@/store/uiStore';
 import { isApple, shortcutLetter } from './shortcutKey';
+import { windowOverBoard } from './windowOverBoard';
 
 /** The keys of undo and redo as the Edit menu shows them, beside its entries */
 export function undoKeys(): { undo: string; redo: string } {
@@ -29,14 +28,6 @@ function isTyping(target: EventTarget | null): boolean {
   );
 }
 
-/** A window open over the board, or a question: the keys are theirs */
-function windowOpen(): boolean {
-  if (useConfirmStore.getState().pending) return true;
-  const { codeTerminal, ...windows } = useUIStore.getState().modals;
-  void codeTerminal;
-  return Object.values(windows).some(Boolean);
-}
-
 /** Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z, and the presses of the pointer, anywhere in the app; returns the cleanup */
 export function registerUndoShortcuts(): () => void {
   const onKeyDown = (event: KeyboardEvent) => {
@@ -45,7 +36,8 @@ export function registerUndoShortcuts(): () => void {
       letter === 'z' ? (event.shiftKey ? redo : undo) : letter === 'y' && !event.shiftKey ? redo : null;
     if (!action) return;
     if (isTyping(event.target)) return;
-    if (usePresentationStore.getState().active || windowOpen()) return;
+    // (a window open over the board, or a question: the keys are theirs)
+    if (usePresentationStore.getState().active || windowOverBoard()) return;
     // (never the browser's own: there is no text to undo on the board)
     event.preventDefault();
     action();

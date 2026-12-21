@@ -55,8 +55,9 @@ import { useMarkerStore } from '@/store/markerStore';
 import type { CanvasArea, NetworkDevice as NetworkDeviceType } from '@/types/network';
 import { getT, useLanguage, useT } from '@/i18n';
 import { shortcutLetter } from '@/utils/shortcutKey';
-import { askConfirm, useConfirmStore, type ConfirmQuestion } from '@/store/confirmStore';
+import { askConfirm, type ConfirmQuestion } from '@/store/confirmStore';
 import { hasClipboard } from '@/utils/pasteDevices';
+import { windowOverBoard } from '@/utils/windowOverBoard';
 import { pasteAndTell } from '@/utils/pasteActions';
 import { encloseDevices } from '@/utils/areaActions';
 
@@ -671,10 +672,7 @@ const NetworkCanvas = () => {
       if (isTyping) return;
       // (the key belongs to a window open over the drawing, the question
       // included; the terminal floats beside the drawing and is not one)
-      if (useConfirmStore.getState().pending) return;
-      const { codeTerminal, ...windows } = useUIStore.getState().modals;
-      void codeTerminal;
-      if (Object.values(windows).some(Boolean)) return;
+      if (windowOverBoard()) return;
 
       const flow = reactFlowStore.getState();
       const network = useNetworkStore.getState();
