@@ -7,7 +7,7 @@
  * wrote them.
  */
 
-import { sameWay } from '@/engine';
+import { icmpArrived, sameWay } from '@/engine';
 import type { IcmpKind } from '@/engine';
 import { icmpStart } from '@/utils/errorTrip';
 import type { FlowResult, ImpactReport, ImpactedFlow } from '@/engine';
@@ -139,7 +139,7 @@ export function answerIcmp(answer: FlowResult, labelOf: (deviceId: string) => st
   const words = getT().presentation.icmp;
   const { hops } = icmp.trace;
   const sender = labelOf(icmp.toId);
-  const arrived = icmp.trace.verdict === 'success' && hops[hops.length - 1]?.deviceId === icmp.toId;
+  const arrived = icmpArrived(icmp);
   return {
     title: words.title(icmp.kind),
     kind: icmp.kind,
