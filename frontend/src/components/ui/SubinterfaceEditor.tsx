@@ -101,6 +101,7 @@ const SubinterfaceRow: React.FC<RowProps> = ({
           mono
           inputMode="numeric"
           value={text}
+          hint={words.vlanHint}
           error={
             // (what was typed and is no number is said as typed, as in the VLAN field of a switch)
             Number.isNaN(sub.vlan) && text.trim()

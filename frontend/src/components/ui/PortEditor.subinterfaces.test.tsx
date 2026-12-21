@@ -114,6 +114,14 @@ describe('PortEditor — sub-interfaces', () => {
     expect(Number.isNaN(port().subinterfaces?.[0].vlan)).toBe(true);
   });
 
+  it('says under the VLAN field that the number is the one on the trunk of the switch', () => {
+    renderEditor({ id: 1, enabled: true, subinterfaces: [{ vlan: 10 }, { vlan: 20 }] }, 'Router');
+    for (const name of ['Porta 1.10', 'Porta 1.20']) {
+      const field = row(name).getByLabelText('Numero VLAN').closest('div') as HTMLElement;
+      expect(within(field).getByText('Un numero da 1 a 4094, lo stesso del trunk dello switch.')).toBeInTheDocument();
+    }
+  });
+
   it('a VLAN field left empty says the number is missing; one typed wrong says what was typed', () => {
     const { port } = renderEditor({ id: 1, enabled: true, subinterfaces: [{ vlan: 10 }] }, 'Router');
     const block = within(screen.getByTestId('subinterface-0'));
