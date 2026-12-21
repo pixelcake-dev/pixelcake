@@ -160,7 +160,7 @@ describe('InspectorModal — «Porte»', () => {
     );
     saveDevice();
     expect(toast.error).toHaveBeenCalledWith(
-      'Porta 1, sottointerfaccia 2: Manca il numero della VLAN: scrivi un numero da 1 a 4094'
+      'Porta 1, sottointerfaccia 2: Serve un numero di VLAN da 1 a 4094'
     );
     expect(device('R-1').ports?.[0].subinterfaces?.map((one) => one.vlan)).toEqual([10, 20, 30]);
   });

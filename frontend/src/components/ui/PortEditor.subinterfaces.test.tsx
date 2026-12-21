@@ -11,7 +11,7 @@ import { useState } from 'react';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import type { NetworkDevice, Port } from '@/types';
 import { listInterfaces, portVlanMode } from '@/engine';
-import { tidyPort } from '@/utils/interfaceProblems';
+import { firstInterfaceProblem, tidyPort } from '@/utils/interfaceProblems';
 import PortEditor from './PortEditor';
 import PortGrid from './PortGrid';
 import { RoutedPortsOverview } from './PortsOverview';
@@ -122,11 +122,11 @@ describe('PortEditor — sub-interfaces', () => {
     }
   });
 
-  it('a VLAN field left empty says the number is missing; one typed wrong says what was typed', () => {
+  it('a VLAN field left empty says a number is needed; one typed wrong says what was typed', () => {
     const { port } = renderEditor({ id: 1, enabled: true, subinterfaces: [{ vlan: 10 }] }, 'Router');
     const block = within(screen.getByTestId('subinterface-0'));
     fireEvent.change(block.getByLabelText('Numero VLAN'), { target: { value: '' } });
-    expect(block.getByRole('alert')).toHaveTextContent(/^Manca il numero della VLAN: scrivi un numero da 1 a 4094$/);
+    expect(block.getByRole('alert')).toHaveTextContent(/^Serve un numero di VLAN da 1 a 4094$/);
     fireEvent.change(block.getByLabelText('Numero VLAN'), { target: { value: 'abc' } });
     expect(block.getByRole('alert')).toHaveTextContent(/^abc non è una VLAN: il numero va da 1 a 4094$/);
     fireEvent.change(block.getByLabelText('Numero VLAN'), { target: { value: ' 12x ' } });
@@ -189,10 +189,25 @@ describe('PortEditor — sub-interfaces', () => {
     const { port } = renderEditor({ id: 1, enabled: true, subinterfaces: [{ vlan: 10 }] }, 'Router');
     const bin = screen.getByRole('button', { name: 'Elimina la sottointerfaccia 1.10' });
     expect(bin).toHaveAttribute('title', 'Elimina la sottointerfaccia');
-    // one with no VLAN yet is the new one of its port
+    // one with no VLAN is named by its place among those of the port
     fireEvent.change(row('Porta 1.10').getByLabelText('Numero VLAN'), { target: { value: '' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Elimina la nuova sottointerfaccia della porta 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Elimina la sottointerfaccia 1 della porta 1' }));
     expect(port().subinterfaces).toBeUndefined();
+  });
+
+  it('a block without a good VLAN is named by its place, as the notice that refuses to save names it', () => {
+    renderEditor({ id: 1, enabled: true, subinterfaces: [{ vlan: 10 }, { vlan: 20 }, { vlan: 30 }] }, 'Router');
+    fireEvent.change(row('Porta 1.20').getByLabelText('Numero VLAN'), { target: { value: '' } });
+    fireEvent.change(row('Porta 1.30').getByLabelText('Numero VLAN'), { target: { value: '5000' } });
+    // two blocks with no VLAN are told apart, and none of them is called new: they were there
+    expect(screen.getByRole('heading', { name: 'Porta 1, sottointerfaccia 2' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Porta 1, sottointerfaccia 3' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Elimina la sottointerfaccia 2 della porta 1' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Elimina la sottointerfaccia 3 della porta 1' })).toBeInTheDocument();
+    expect(screen.queryByText(/nuova/)).not.toBeInTheDocument();
+    expect(firstInterfaceProblem('Router', [{ id: 1, enabled: true, subinterfaces: [{ vlan: 10 }, { vlan: Number.NaN }] }], [])).toBe(
+      'Porta 1, sottointerfaccia 2: Serve un numero di VLAN da 1 a 4094'
+    );
   });
 
   it('what is typed reads the way the engine reads it: one more interface after the port', () => {

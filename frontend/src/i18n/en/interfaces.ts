@@ -112,12 +112,12 @@ export const interfaces: Dictionary['interfaces'] = {
       'The switch at the other end needs a trunk that carries these VLANs.',
     none: 'No sub-interfaces: the port serves its own network only.',
     add: 'Add a sub-interface',
-    /** What a sub-interface is called: `Port 1.10` */
-    heading: (id: number, vlan: string) => (vlan ? `Port ${id}.${vlan}` : `Port ${id}, new sub-interface`),
+    /** What a sub-interface is called: `Port 1.10`; one without a good VLAN, by its place on the port */
+    heading: (id: number, vlan: string, n: number) => (vlan ? `Port ${id}.${vlan}` : `Port ${id}, sub-interface ${n}`),
     /** The bin of a sub-interface: what it says under the pointer, and read out with the name */
     remove: 'Delete sub-interface',
-    removeNamed: (id: number, vlan: string) =>
-      vlan ? `Delete sub-interface ${id}.${vlan}` : `Delete the new sub-interface of port ${id}`,
+    removeNamed: (id: number, vlan: string, n: number) =>
+      vlan ? `Delete sub-interface ${id}.${vlan}` : `Delete sub-interface ${n} of port ${id}`,
     vlan: 'VLAN number',
     vlanHint: 'A number from 1 to 4094, the same on the trunk of the switch.',
     enabled: 'Sub-interface enabled',
@@ -252,8 +252,8 @@ export const interfaces: Dictionary['interfaces'] = {
     accessPortOneVlan: 'An access port is in one VLAN only: several VLANs need a trunk',
     nativeVlanOne: 'A trunk has one native VLAN: type a single number from 1 to 4094',
     subVlanRepeated: (vlan: number) => `VLAN ${vlan} already has a sub-interface on this port`,
-    /** A sub-interface whose VLAN field is empty, or holds no number */
-    subVlanMissing: 'The VLAN number is missing: type a number from 1 to 4094',
+    /** A sub-interface whose VLAN field is empty, or holds no number (the window then says what was typed) */
+    subVlanMissing: 'The VLAN needs a number from 1 to 4094',
     networkOverlaps: (network: string, peer: string) =>
       `${network} overlaps ${peer}: two interfaces of one device cannot share a network`,
     ofSubinterface: (id: number, vlan: number, problem: string) => `Port ${id}.${vlan}: ${problem}`,

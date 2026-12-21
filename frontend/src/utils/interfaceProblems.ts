@@ -326,7 +326,8 @@ export function firstInterfaceProblem(
   return undefined;
 }
 
-function isVlanNumber(value: number): boolean {
+/** A VLAN a port or a sub-interface can carry: a whole number from 1 to 4094 */
+export function isVlanNumber(value: number): boolean {
   return Number.isInteger(value) && value >= 1 && value <= 4094;
 }
 

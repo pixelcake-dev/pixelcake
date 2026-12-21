@@ -5,7 +5,7 @@ import { CheckField, FieldRow, SelectField, TextField } from '@/components/ui/co
 import { hintClass, labelClass, cellClass, errorClass } from '@/components/ui/compactStyles';
 import DhcpPoolFields from '@/components/ui/DhcpPoolFields';
 import { subSuggestedPool } from '@/utils/dhcpLabels';
-import { DEFAULT_PORT_SUBNET, subinterfaceProblems } from '@/utils/interfaceProblems';
+import { DEFAULT_PORT_SUBNET, isVlanNumber, subinterfaceProblems } from '@/utils/interfaceProblems';
 import { useT } from '@/i18n';
 import type { NetworkInterfaceCard, Port, SubInterface } from '@/types';
 
@@ -69,8 +69,9 @@ const SubinterfaceRow: React.FC<RowProps> = ({
   useEffect(() => {
     if (!Number.isNaN(sub.vlan) && vlanOfText(text) !== sub.vlan) setText(String(sub.vlan));
   }, [sub.vlan, text]);
-  const vlanName = Number.isNaN(sub.vlan) ? '' : String(sub.vlan);
-  const heading = words.heading(port.id, vlanName);
+  // (one without a good VLAN is named by its place, as the notice that refuses to save names it)
+  const vlanName = isVlanNumber(sub.vlan) ? String(sub.vlan) : '';
+  const heading = words.heading(port.id, vlanName, index + 1);
   const id = `port-sub-${index}`;
   const parentOff = port.enabled === false;
 
@@ -85,7 +86,7 @@ const SubinterfaceRow: React.FC<RowProps> = ({
         <h5 className="text-sm font-semibold text-[var(--text-color)]">{heading}</h5>
         <button
           type="button"
-          aria-label={words.removeNamed(port.id, vlanName)}
+          aria-label={words.removeNamed(port.id, vlanName, index + 1)}
           title={words.remove}
           className="p-1 rounded text-[var(--text-color-light)] hover:bg-[var(--bg-canvas)] hover:text-[var(--danger-color)]"
           onClick={onRemove}

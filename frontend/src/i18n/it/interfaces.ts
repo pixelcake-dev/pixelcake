@@ -110,12 +110,12 @@ export const interfaces = {
       "Lo switch dall'altra parte ha bisogno di un trunk che trasporti queste VLAN.",
     none: 'Nessuna sottointerfaccia: la porta serve solo la propria rete.',
     add: 'Aggiungi una sottointerfaccia',
-    /** What a sub-interface is called: `Porta 1.10` */
-    heading: (id: number, vlan: string) => (vlan ? `Porta ${id}.${vlan}` : `Porta ${id}, nuova sottointerfaccia`),
+    /** What a sub-interface is called: `Porta 1.10`; one without a good VLAN, by its place on the port */
+    heading: (id: number, vlan: string, n: number) => (vlan ? `Porta ${id}.${vlan}` : `Porta ${id}, sottointerfaccia ${n}`),
     /** The bin of a sub-interface: what it says under the pointer, and read out with the name */
     remove: 'Elimina la sottointerfaccia',
-    removeNamed: (id: number, vlan: string) =>
-      vlan ? `Elimina la sottointerfaccia ${id}.${vlan}` : `Elimina la nuova sottointerfaccia della porta ${id}`,
+    removeNamed: (id: number, vlan: string, n: number) =>
+      vlan ? `Elimina la sottointerfaccia ${id}.${vlan}` : `Elimina la sottointerfaccia ${n} della porta ${id}`,
     vlan: 'Numero VLAN',
     vlanHint: 'Un numero da 1 a 4094, lo stesso del trunk dello switch.',
     enabled: 'Sottointerfaccia attiva',
@@ -247,8 +247,8 @@ export const interfaces = {
     accessPortOneVlan: 'Una porta di accesso sta in una sola VLAN: per più VLAN serve un trunk',
     nativeVlanOne: 'La VLAN nativa è una sola: scrivi un numero da 1 a 4094',
     subVlanRepeated: (vlan: number) => `La VLAN ${vlan} ha già una sottointerfaccia su questa porta`,
-    /** A sub-interface whose VLAN field is empty, or holds no number */
-    subVlanMissing: 'Manca il numero della VLAN: scrivi un numero da 1 a 4094',
+    /** A sub-interface whose VLAN field is empty, or holds no number (the window then says what was typed) */
+    subVlanMissing: 'Serve un numero di VLAN da 1 a 4094',
     networkOverlaps: (network: string, peer: string) =>
       `${network} si sovrappone a ${peer}: due interfacce dello stesso dispositivo non possono stare nella stessa rete`,
     ofSubinterface: (id: number, vlan: number, problem: string) => `Porta ${id}.${vlan}: ${problem}`,

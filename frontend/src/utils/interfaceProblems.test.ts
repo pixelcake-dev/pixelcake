@@ -303,9 +303,9 @@ describe('what is wrong with a sub-interface as typed', () => {
     }
   });
 
-  it('a VLAN left empty, or typed as no number at all, is said missing, with nothing blank in front', () => {
+  it('a VLAN left empty, or typed as no number at all, says a number is needed, with nothing blank in front', () => {
     expect(check([stick(sub({ vlan: Number.NaN }))]).vlan).toBe(
-      'Manca il numero della VLAN: scrivi un numero da 1 a 4094'
+      'Serve un numero di VLAN da 1 a 4094'
     );
   });
 
@@ -378,7 +378,7 @@ describe('what is wrong with a sub-interface as typed', () => {
     );
     const blank = [stick(sub(), sub({ vlan: Number.NaN, ip: '192.168.20.1' }))];
     expect(firstInterfaceProblem('Router', blank, [])).toBe(
-      'Porta 1, sottointerfaccia 2: Manca il numero della VLAN: scrivi un numero da 1 a 4094'
+      'Porta 1, sottointerfaccia 2: Serve un numero di VLAN da 1 a 4094'
     );
   });
 
