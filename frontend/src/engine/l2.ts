@@ -720,7 +720,8 @@ function routeOver(request: L2Request, targetId: string, workingOnly: boolean): 
  * nothing about the way to the destination). Between entries on the same
  * stretch — parallel cables — the first one `prefer` picks, else the first.
  * An entry on a cable of a stretch that the frame crossed by another of its
- * cables (one of `crossed`) does not count: the frame got past it.
+ * cables (one of `crossed`, the cables it went along and on from) does not
+ * count: the frame got past it.
  */
 function firstOnRoute<T>(
   items: T[],
@@ -886,10 +887,12 @@ function explain(request: L2Request, outcome: WalkOutcome): L2Failure {
   );
 
   // 1. Something on that way dropped the frame. (The cables the frame went
-  // along: those of the way to every place the search got to)
+  // along and on from: those of the way to every place it was dropped, and
+  // to every device the search stopped at but the last, where it stopped)
   const crossed = new Set<NetworkConnection>();
-  const reached = [...outcome.drops.map(drop => drop.node), ...outcome.hosts, ...outcome.routers];
-  for (const node of [...reached, ...outcome.candidates.map(candidate => candidate.node)]) {
+  const stopped = [...outcome.hosts, ...outcome.routers, ...outcome.candidates.map(candidate => candidate.node)];
+  for (const node of [...outcome.drops.map(drop => drop.node), ...stopped.map(node => node.prev)]) {
+    if (!node) continue;
     for (const step of nodePath(node)) if (step.link) crossed.add(step.link);
   }
   const dropped = firstOnRoute(
