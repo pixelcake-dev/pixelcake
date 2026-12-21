@@ -81,6 +81,28 @@ describe('traceroute', () => {
     expect(live.outcome).toEqual({ arrives: true, deviceId: idOf('Server-1') });
   });
 
+  it('lights the device where it stops, as ping does', () => {
+    /** Where a command leaves its answer on the board */
+    const outcome = (command: string) => {
+      const result = executeCommand(command, { deviceLabel: null });
+      return result.liveTrace ? result.liveTrace.outcome : result.outcome;
+    };
+    // !H: nobody answers for the address
+    say('interface eth0 down on Server-1');
+    expect(outcome('traceroute Server-1 from PC-3')).toEqual({ arrives: false, deviceId: idOf('Server-1') });
+    expect(outcome('traceroute Server-1 from PC-3')).toEqual(outcome('ping Server-1 from PC-3'));
+    // a packet that never leaves its network
+    say('interface eth0 up on Server-1');
+    say('interface eth0 gateway none on PC-3');
+    expect(outcome('traceroute Server-1 from PC-3')).toEqual({ arrives: false, deviceId: idOf('PC-3') });
+    // a probe dropped without a word: the * * * line
+    network().clearAllDevices();
+    network().loadSample(createPerimeterSample());
+    const silent = outcome('traceroute Web-Public from Remote-PC');
+    expect(silent).toMatchObject({ arrives: false });
+    expect(silent).toEqual(outcome('ping Web-Public from Remote-PC'));
+  });
+
   it('stops at a router that has no way on, with !N, and says why', () => {
     network().updateDevice(idOf('R-1'), { gateway: '10.9.9.9' });
     network().updateDevice(idOf('R-1'), {

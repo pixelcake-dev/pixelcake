@@ -625,6 +625,19 @@ function tracerouteHopLines(
   }
 }
 
+/**
+ * Where a traceroute leaves its answer on the board: the destination when it
+ * answered; else the device where the ping the probes are made of stops (the
+ * engine's traceroute is built on that ping), the one `ping` lights
+ */
+function routeOutcome(result: TracerouteResult, ends: Ends): SimulationOutcome | null {
+  const { topo, source, destination, targetIp } = ends;
+  if (result.verdict === 'success') return { arrives: true, deviceId: destination.id };
+  const end = flowOutcome(planAndEvaluateFlow('ping', source.id, destination.id, topo, { targetIp }), 'ping');
+  // (a ping that arrives where the list of hops ran out first is no stop of its own)
+  return end && !end.arrives ? end : null;
+}
+
 /** A traceroute between two ends that were found */
 function route(ends: Ends): Printed {
   const { topo, source, destination, targetIp } = ends;
@@ -688,8 +701,7 @@ function route(ends: Ends): Printed {
     );
   }
 
-  const outcome: SimulationOutcome | null =
-    result.verdict === 'success' ? { arrives: true, deviceId: destination.id } : null;
+  const outcome = routeOutcome(result, ends);
   if (path.length >= 2) {
     return {
       lines,
