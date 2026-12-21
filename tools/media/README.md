@@ -123,6 +123,7 @@ Help → “Guided tour”.
 | `drag`: `{ from, to, via?, ms, approach }` | glide to `from`, press, glide (through the `via` points) to `to`, release |
 | `type`: `{ text, delay }` | key by key, into the focused field |
 | `key`: `{ key, modifiers? }` | `Enter`, `Tab`, `Escape`, `Backspace`, `ArrowUp`..., or a letter; modifiers: 1 alt, 2 control, 8 shift |
+| `wheel`: `{ to, delta?, until?, notches?, gap?, after? }` | glide to `to`, then turn the mouse wheel a notch of `delta` pixels at a time (down when positive, default 100) until `until`, read in the page, is true; at most `notches` turns (12) |
 | `waitFor`: `{ until, timeout?, after? }` | wait until a JavaScript expression, read in the page, is true |
 | `speed`: `{ factor }` | from here on the video runs `factor` times faster (a stretch is not cut, it is played quickly); `1` goes back |
 | `poster` | the frame on screen now is the poster |

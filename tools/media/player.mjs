@@ -153,6 +153,20 @@ export function createPlayer(browser) {
       if (!ok) throw new Error('timed out waiting for: ' + s.until);
       if (s.after) await sleep(s.after);
     },
+    /**
+     * Turn the mouse wheel over `to`, one notch of `delta` pixels at a time
+     * (down when positive), `gap` ms apart, until the expression `until`, read
+     * in the page, is true; at most `notches` turns
+     */
+    async wheel(s) {
+      await move(await where(s.to), { ms: s.ms ?? 500 });
+      for (let turn = 0; turn < (s.notches ?? 12); turn++) {
+        if (s.until && (await run(`return Boolean(${s.until});`))) break;
+        await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: pointer.x, y: pointer.y, deltaX: 0, deltaY: s.delta ?? 100 });
+        await sleep(s.gap ?? 110);
+      }
+      await sleep(s.after ?? 300);
+    },
     /** Time of the video runs `factor` times faster from here (1 to go back to normal) */
     async speed(s) {
       speeds.push({ at: Date.now(), factor: s.factor });

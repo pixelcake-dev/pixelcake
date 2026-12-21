@@ -2,7 +2,8 @@
 // whether it reaches a PC of the branch (it does); the main line is cut (it
 // still does, by the backup line, and the panel says how many exchanges take
 // another path); then the backup router is taken down too (it no longer does,
-// and the panel counts what stops). Nothing in the drawing changes.
+// and the panel counts what stops; R-HQ sends back an error, and the panel is
+// turned down to it at the end). Nothing in the drawing changes.
 //
 // The sample is loaded and the presentation entered before the first frame
 // (the setup is not filmed): the recording starts on the board of the
@@ -111,6 +112,14 @@ export default function scenario({ lang }) {
       { do: 'waitFor', until: settled, timeout: 40000, after: 300 },
       { do: 'poster' },
       { do: 'wait', ms: 2400 },
+
+      // the panel, turned down to the message R-HQ sends back, and its way
+      {
+        do: 'wheel',
+        to: '.presentation-panel-scroll',
+        until: `(() => { const b = document.querySelector('[data-testid="presentation-icmp"]'); return !!b && b.getBoundingClientRect().bottom <= window.innerHeight - 16; })()`,
+        after: 2800,
+      },
     ],
   };
 }

@@ -8,7 +8,7 @@ Presentation mode is for showing a network to other people. The tools for buildi
 
 Nothing in the drawing changes while you present, and nothing is saved: a device that is down is still there, and a cable that is cut is still drawn. The engine is only told, for the length of the presentation, that they carry nothing.
 
-![The two-sites sample in presentation mode. A PC of the head office asks whether it reaches a PC of the branch: the packet crosses the main line and the answer is Arrives. The main line is cut: the packet takes the backup line through R-Backup, the answer is Arrives by another path, and the panel counts 12 exchanges that take another path and none that stop. R-Backup is taken down too: the packet stops at R-HQ, the answer is Does not arrive, and the panel counts 12 exchanges that stop.](../../media/presentation/failure.en.mp4 "The two-sites sample: a question, the main line cut, then the backup router taken down.")
+![The two-sites sample in presentation mode. A PC of the head office asks whether it reaches a PC of the branch: the packet crosses the main line and the answer is Arrives. The main line is cut: the packet takes the backup line through R-Backup, the answer is Arrives by another path, and the panel counts 12 exchanges that take another path and none that stop. R-Backup is taken down too: the packet stops at R-HQ, the answer is Does not arrive, and the panel counts 12 exchanges that stop. R-HQ sends PC-HQ-1 an error message, network unreachable, which goes back the way the packet came; at the end the panel is turned down to it.](../../media/presentation/failure.en.mp4 "The two-sites sample: a question, the main line cut, then the backup router taken down.")
 
 ## Entering and leaving {#enter}
 
