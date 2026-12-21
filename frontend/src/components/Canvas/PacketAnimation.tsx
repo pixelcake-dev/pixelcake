@@ -87,8 +87,11 @@ const PacketAnimation = () => {
         // skip the stretch
         if (!fromNode || !toNode || !connection) {
           // The error starts on its router, with no cable from where the packet was dropped:
-          // it appears there after a stop, as a new packet
+          // it appears there after a stop, as a new packet. Meanwhile no cable
+          // carries a packet (still naming the last one, with the hop gone on,
+          // would start the packet of the flow on it once more)
           if (icmpFrom !== null && i === icmpFrom - 1) {
+            store.setCurrentConnection(null);
             await wait(HOP_PAUSE_MS / useSimulationStore.getState().speed);
             if (cancelled) return;
           }

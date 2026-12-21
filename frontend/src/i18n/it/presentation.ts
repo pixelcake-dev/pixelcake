@@ -213,6 +213,8 @@ export const presentation = {
     route: (device: string, address: string, to: string) => `Da ${device} (${address}) a ${to}`,
     /** The error was sent and did not get back: the reason follows, as the engine wrote it */
     notArrived: (to: string) => `Il messaggio di errore non arriva a ${to}.`,
+    /** In place of the reason, when the error was delivered to another device: the engine gives none */
+    endsAt: (device: string) => `Si ferma su ${device}.`,
   },
 
   /** The small menu a click on a device or on a cable opens */

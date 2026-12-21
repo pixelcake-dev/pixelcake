@@ -2,7 +2,8 @@
  * PresentationPanel — the ICMP error a router sends back about a dropped
  * packet: one more block in the answer, the error animated after the flow,
  * and nothing more when no router answers. On the network of the
- * documentation (documentation/fixtures/building-router-on-a-stick).
+ * documentation (documentation/fixtures/building-router-on-a-stick), and on
+ * a chain of two routers where the second has no way back.
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -12,8 +13,11 @@ import { usePresentationStore } from '@/store/presentationStore';
 import { useSimulationStore } from '@/store/simulationStore';
 import { parseProjectFile } from '@/utils/projectFile';
 import { answerIcmp } from '@/utils/presentation';
+import { flowAnimation } from '@/utils/errorTrip';
 import { planAndEvaluateFlow } from '@/engine';
+import { setLanguage } from '@/i18n';
 import { liveTopology } from '@/utils/liveTopology';
+import { device, host, link, port, route, switchWith } from '@/test/networkFixtures';
 import fixtureText from '../../../../documentation/fixtures/building-router-on-a-stick.pixelcake.json?raw';
 import PresentationPanel from './PresentationPanel';
 
@@ -105,5 +109,100 @@ describe('PresentationPanel — the error message', () => {
     expect(block?.arrived).toBe(false);
     expect(block?.stop).toEqual({ text: 'Il messaggio di errore non arriva a PC-3.', reason: 'a firewall drops it' });
     expect(block?.title).toBe('Messaggio di errore: host irraggiungibile');
+  });
+
+  it('says where the error message ends when it is delivered short of the sender, not why the packet was dropped', () => {
+    serverDown();
+    const flow = planAndEvaluateFlow('ping', id('PC-3'), id('Server-1'), liveTopology(), { emailMode: 'auto' });
+    expect(flow.failureReason).toBeTruthy();
+    const labelOf = (deviceId: string) => network().devices.find((d) => d.id === deviceId)?.label ?? deviceId;
+    // a way delivered short of the sender, at a device that took the address for its own: the engine gives no reason
+    const short = {
+      ...flow,
+      icmp: { ...flow.icmp!, trace: { ...flow.icmp!.trace, hops: flow.icmp!.trace.hops.slice(0, -1) } },
+    };
+    expect(short.icmp.trace.verdict).toBe('success');
+    expect(short.icmp.trace.failureReason).toBeUndefined();
+    expect(short.icmp.trace.hops.map((hop) => hop.label)).toEqual(['R-1', 'SW-1']);
+
+    const block = answerIcmp(short, labelOf);
+    expect(block?.arrived).toBe(false);
+    expect(block?.stop).toEqual({ text: 'Il messaggio di errore non arriva a PC-3.', reason: 'Si ferma su SW-1.' });
+    setLanguage('en');
+    expect(answerIcmp(short, labelOf)?.stop).toEqual({
+      text: 'The error message does not reach PC-3.',
+      reason: 'It stops at SW-1.',
+    });
+
+    // a way dropped with no reason given: that is said, and the packet's own reason is not borrowed
+    const unexplained = { ...short, icmp: { ...short.icmp, trace: { ...short.icmp.trace, verdict: 'blocked' as const } } };
+    expect(answerIcmp(unexplained, labelOf)?.stop?.reason).toBe('unknown reason');
+  });
+});
+
+/**
+ * PC-1 ─ R1 ─ R2 ─ SW-1 ─ PC-2       192.168.10.0/24 | 10.0.0.0/24 | 192.168.30.0/24
+ *
+ * R1 routes to PC-2's network through R2; R2 has no route back to PC-1's
+ */
+function noWayBack() {
+  // (as they are: loading a drawing would give the devices new ids)
+  useNetworkStore.setState({
+    devices: [
+      host('pc1', '192.168.10.11', '192.168.10.1', { label: 'PC-1' }),
+      device({
+        id: 'r1',
+        label: 'R1',
+        type: 'Router',
+        ip: '192.168.10.1',
+        ports: [port(1, { ip: '192.168.10.1' }), port(2, { ip: '10.0.0.1' })],
+        routes: [route('192.168.30.0/24', '10.0.0.2')],
+      }),
+      device({
+        id: 'r2',
+        label: 'R2',
+        type: 'Router',
+        ip: '10.0.0.2',
+        ports: [port(1, { ip: '10.0.0.2' }), port(2, { ip: '192.168.30.1' })],
+      }),
+      switchWith('sw1', [port(1), port(2)], { label: 'SW-1' }),
+      host('pc2', '192.168.30.11', '192.168.30.1', { label: 'PC-2' }),
+    ],
+    connections: [
+      link('pc1', 'r1', { sourceNic: 'nic-1', targetPort: 1 }),
+      link('r1', 'r2', { sourcePort: 2, targetPort: 1 }),
+      link('r2', 'sw1', { sourcePort: 2, targetPort: 1 }),
+      link('sw1', 'pc2', { sourcePort: 2, targetNic: 'nic-1' }),
+    ],
+  });
+}
+
+describe('PresentationPanel — an error message that never leaves its router', () => {
+  it('ties its step to the router in the flow, so it is not left waiting at the end of the run', () => {
+    noWayBack();
+    // the packet goes past R2 and is dropped on SW-1; R2 has no way back for the error
+    presentation().toggleConnectionFailure('sw1--pc2');
+    const flow = planAndEvaluateFlow('ping', 'pc1', 'pc2', liveTopology(), { emailMode: 'auto' });
+    expect(flow.animationPath).toEqual(['pc1', 'r1', 'r2', 'sw1']);
+    expect(flow.icmp?.trace.hops.map((hop) => hop.deviceId)).toEqual(['r2']);
+    // nothing of the error is drawn after the flow
+    expect(flowAnimation(flow).icmpFrom).toBeNull();
+    const steps = answerIcmp(flow, (deviceId) => deviceId)?.steps;
+    expect(steps?.map(({ deviceId, animationIndex, status }) => ({ deviceId, animationIndex, status }))).toEqual([
+      { deviceId: 'r2', animationIndex: 2, status: 'blocked' },
+    ]);
+
+    render(<PresentationPanel />);
+    act(() => presentation().ask('pc1', 'pc2'));
+    expect(simulation().isRunning).toBe(true);
+    expect(simulation().path).toEqual(['pc1', 'r1', 'r2', 'sw1']);
+    // the packet has come to its last stop, on SW-1
+    act(() => {
+      simulation().setCurrentHop(2);
+      simulation().setActiveDevice('sw1');
+    });
+    const row = within(screen.getByTestId('presentation-icmp')).getByRole('listitem');
+    expect(row).toHaveTextContent('R2');
+    expect(row).not.toHaveClass('pending');
   });
 });
