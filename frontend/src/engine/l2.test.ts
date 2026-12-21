@@ -533,6 +533,75 @@ describe('the drop that explains a failure', () => {
     expect(result.hops.map(h => h.deviceId)).toEqual(['pc1', 'sw1', 'sw3', 'sw2']);
   });
 
+  it('is the cut cable, not a router on a way that works but carries no frame', () => {
+    //  PC-1 ─ SW-1 ═trunk═ SW-2 ─ SRV        all on 10.0.10.0/24; the trunk is cut
+    //           └── R (port 1 | port 2) ──┘   R has one leg on each switch
+    const t = topo(
+      [
+        host('pc1', '10.0.10.11', '10.0.10.1', { label: 'PC-1' }),
+        sw('sw1', 'SW-1', 3),
+        sw('sw2', 'SW-2', 3),
+        host('srv', '10.0.10.20', '10.0.10.1', { label: 'SRV' }),
+        device({
+          id: 'r',
+          label: 'R',
+          type: 'Router',
+          ports: [port(1, { ip: '10.0.10.1' }), port(2, { ip: '10.0.20.1' })],
+        }),
+      ],
+      [
+        link('pc1', 'sw1', { sourceNic: 'nic-1', targetPort: 1 }),
+        link('sw1', 'sw2', { id: 'trunk', sourcePort: 2, targetPort: 1 }),
+        link('sw2', 'srv', { sourcePort: 2, targetNic: 'nic-1' }),
+        link('sw1', 'r', { sourcePort: 3, targetPort: 1 }),
+        link('sw2', 'r', { sourcePort: 3, targetPort: 2 }),
+      ]
+    );
+    expect(traceRoute('pc1', 'srv', t).verdict).toBe('success');
+    const result = traceRoute('pc1', 'srv', cut(t, 'trunk'));
+    expect(result.failureReason).toBe('link SW-1–SW-2 is down');
+    expect(result.hops.map(h => h.deviceId)).toEqual(['pc1', 'sw1']);
+  });
+
+  it('is the cut cable to the gateway, not a second router on the network', () => {
+    //  PC-1 ─ SW-1 ─ R1 (gateway, 10.0.10.1) ─ PC-2       SW-1–R1 is cut
+    //           └── R2 (10.0.10.2) ── /30 ──┘
+    const t = topo(
+      [
+        host('pc1', '10.0.10.11', '10.0.10.1', { label: 'PC-1' }),
+        sw('sw1', 'SW-1', 3),
+        device({
+          id: 'r1',
+          label: 'R1',
+          type: 'Router',
+          ports: [
+            port(1, { ip: '10.0.10.1' }),
+            port(2, { ip: '10.0.99.1', subnet: '255.255.255.252' }),
+            port(3, { ip: '10.0.20.1' }),
+          ],
+        }),
+        device({
+          id: 'r2',
+          label: 'R2',
+          type: 'Router',
+          ports: [port(1, { ip: '10.0.10.2' }), port(2, { ip: '10.0.99.2', subnet: '255.255.255.252' })],
+        }),
+        host('pc2', '10.0.20.11', '10.0.20.1', { label: 'PC-2' }),
+      ],
+      [
+        link('pc1', 'sw1', { sourceNic: 'nic-1', targetPort: 1 }),
+        link('sw1', 'r1', { sourcePort: 2, targetPort: 1 }),
+        link('sw1', 'r2', { sourcePort: 3, targetPort: 1 }),
+        link('r1', 'r2', { sourcePort: 2, targetPort: 2 }),
+        link('r1', 'pc2', { sourcePort: 3, targetNic: 'nic-1' }),
+      ]
+    );
+    expect(traceRoute('pc1', 'pc2', t).verdict).toBe('success');
+    const result = traceRoute('pc1', 'pc2', cut(t, 'sw1--r1'));
+    expect(result.failureReason).toBe('link SW-1–R1 is down');
+    expect(result.hops.map(h => h.deviceId)).toEqual(['pc1', 'sw1']);
+  });
+
   it('is the cut cable when there is no other way', () => {
     const t = topo(
       [host('pc1', '10.0.0.1', '', { label: 'PC-1' }), sw('sw1', 'SW-1', 2), host('pc2', '10.0.0.2', '', { label: 'PC-2' })],
@@ -565,5 +634,150 @@ describe('the drop that explains a failure', () => {
     expect(result.hops.map(h => h.viaConnectionId)).toEqual([undefined, 'pc1--sw1', 'two']);
     // with both cut, the stretch is where it stops
     expect(traceRoute('pc1', 'pc2', cut(t, 'one', 'two')).failureReason).toBe('link SW-1–SW-2 is down');
+  });
+
+  it('is on the cable of the gateway, when a parallel cable is refused where it arrives', () => {
+    //  PC-1 ─ SW-1 ═a/b═ R ─ PC-2      a (to port 1, the gateway) is cut; port 2 of R, on b, is off
+    const drawing = (aFirst: boolean) => {
+      const a = link('sw1', 'r', { id: 'a', sourcePort: 2, targetPort: 1 });
+      const b = link('sw1', 'r', { id: 'b', sourcePort: 3, targetPort: 2 });
+      return topo(
+        [
+          host('pc1', '10.0.10.11', '10.0.10.1', { label: 'PC-1' }),
+          sw('sw1', 'SW-1', 3),
+          device({
+            id: 'r',
+            label: 'R',
+            type: 'Router',
+            ports: [
+              port(1, { ip: '10.0.10.1' }),
+              port(2, { ip: '10.0.20.1', enabled: false }),
+              port(3, { ip: '10.0.30.1' }),
+            ],
+          }),
+          host('pc2', '10.0.30.11', '10.0.30.1', { label: 'PC-2' }),
+        ],
+        [
+          link('pc1', 'sw1', { sourceNic: 'nic-1', targetPort: 1 }),
+          ...(aFirst ? [a, b] : [b, a]),
+          link('r', 'pc2', { sourcePort: 3, targetNic: 'nic-1' }),
+        ]
+      );
+    };
+    for (const aFirst of [true, false]) {
+      expect(traceRoute('pc1', 'pc2', drawing(aFirst)).verdict).toBe('success');
+      const result = traceRoute('pc1', 'pc2', cut(drawing(aFirst), 'a'));
+      expect(result.failureReason).toBe('link SW-1–R is down');
+      expect(result.hops.map(h => h.deviceId)).toEqual(['pc1', 'sw1']);
+    }
+  });
+
+  it('is on the cable of the gateway when the gateway is a sub-interface', () => {
+    //  PC-1 ─ 1 SW-1 24 ═trunk═ 1 R-1 3 ─ PC-2     port 1 of R-1 is a stick: 1.10 is the gateway
+    //              23 ─ access 99 ─ 2 ┘            the trunk carries VLAN 20 only (the mistake)
+    const drawing = (trunkFirst: boolean, onStick: boolean) => {
+      const trunk = link('sw1', 'r1', { id: 'trunk', sourcePort: 24, targetPort: 1 });
+      const other = link('sw1', 'r1', { id: 'other', sourcePort: 23, targetPort: 2 });
+      const gateway = onStick
+        ? port(1, {
+            subinterfaces: [
+              { vlan: 10, ip: '192.168.10.1', subnet: '255.255.255.0' },
+              { vlan: 20, ip: '192.168.20.1', subnet: '255.255.255.0' },
+            ],
+          })
+        : port(1, { ip: '192.168.10.1' });
+      return topo(
+        [
+          host('pc1', '192.168.10.11', '192.168.10.1', { label: 'PC-1' }),
+          switchWith(
+            'sw1',
+            [
+              port(1, { vlan: 10 }),
+              port(23, { vlan: 99 }),
+              onStick ? port(24, { portType: 'trunk', vlan: [20] }) : port(24, { vlan: 20 }),
+            ],
+            { label: 'SW-1' }
+          ),
+          device({
+            id: 'r1',
+            label: 'R-1',
+            type: 'Router',
+            ports: [gateway, port(2, { ip: '192.168.99.1' }), port(3, { ip: '192.168.30.1' })],
+          }),
+          host('pc2', '192.168.30.11', '192.168.30.1', { label: 'PC-2' }),
+        ],
+        [
+          link('pc1', 'sw1', { sourceNic: 'nic-1', targetPort: 1 }),
+          ...(trunkFirst ? [trunk, other] : [other, trunk]),
+          link('r1', 'pc2', { sourcePort: 3, targetNic: 'nic-1' }),
+        ]
+      );
+    };
+    for (const trunkFirst of [true, false]) {
+      expect(traceRoute('pc1', 'pc2', drawing(trunkFirst, true)).failureReason).toBe(
+        'VLAN 10 does not leave through port 24 on SW-1: it is a trunk carrying VLANs [20]'
+      );
+      // the same as with the gateway on the port itself
+      expect(traceRoute('pc1', 'pc2', drawing(trunkFirst, false)).failureReason).toBe(
+        'VLAN 10 does not leave through port 24 on SW-1: it is an access port in VLAN 20'
+      );
+    }
+  });
+
+  it('is on the cable of the gateway of its own site, when another site uses the same address', () => {
+    //  Srv-A ─ R-A (192.168.1.1 | 198.51.100.1) ─┐
+    //                                            Internet ─ Ext
+    //  PC-B ─ SW-B ─ FW-B (192.168.1.254 | .2) ──┘
+    //           └─ R-B (192.168.1.1, gateway FW-B)     PC-B's gateway is R-B; SW-B–R-B is cut
+    const drawing = (aFirst: boolean) => {
+      const siteA = [
+        device({
+          id: 'ra',
+          label: 'R-A',
+          type: 'Router',
+          ports: [port(1, { ip: '192.168.1.1' }), port(2, { ip: '198.51.100.1', nat: true })],
+        }),
+        host('srva', '192.168.1.10', '192.168.1.1', { label: 'Srv-A' }),
+      ];
+      const siteB = [
+        device({
+          id: 'rb',
+          label: 'R-B',
+          type: 'Router',
+          gateway: '192.168.1.254',
+          ports: [port(1, { ip: '192.168.1.1' })],
+        }),
+        host('pcb', '192.168.1.20', '192.168.1.1', { label: 'PC-B' }),
+        sw('swb', 'SW-B', 3),
+        device({
+          id: 'fwb',
+          label: 'FW-B',
+          type: 'Router',
+          ports: [port(1, { ip: '192.168.1.254' }), port(2, { ip: '198.51.100.2', nat: true })],
+        }),
+      ];
+      return topo(
+        [
+          ...(aFirst ? [...siteA, ...siteB] : [...siteB, ...siteA]),
+          device({ id: 'internet', label: 'Internet', type: 'Cloud' }),
+          host('ext', '198.51.100.50', '', { label: 'Ext' }),
+        ],
+        [
+          link('srva', 'ra', { sourceNic: 'nic-1', targetPort: 1 }),
+          link('ra', 'internet', { sourcePort: 2 }),
+          link('pcb', 'swb', { sourceNic: 'nic-1', targetPort: 1 }),
+          link('swb', 'rb', { sourcePort: 2, targetPort: 1 }),
+          link('swb', 'fwb', { sourcePort: 3, targetPort: 1 }),
+          link('fwb', 'internet', { sourcePort: 2 }),
+          link('internet', 'ext', { targetNic: 'nic-1' }),
+        ]
+      );
+    };
+    for (const aFirst of [true, false]) {
+      expect(traceRoute('pcb', 'ext', drawing(aFirst)).verdict).toBe('success');
+      const result = traceRoute('pcb', 'ext', cut(drawing(aFirst), 'swb--rb'));
+      expect(result.failureReason).toBe('link SW-B–R-B is down');
+      expect(result.hops.map(h => h.deviceId)).toEqual(['pcb', 'swb']);
+    }
   });
 });

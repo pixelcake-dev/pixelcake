@@ -93,7 +93,7 @@ export type {
 export { lowersTtl, traceRoute } from './trace';
 export type { TraceOptions } from './trace';
 
-export { droppedAtHome, icmpAnimation, icmpTrip, senderView } from './icmp';
+export { droppedAtHome, icmpAnimation, icmpArrived, icmpTrip, senderView } from './icmp';
 export type { SenderView } from './icmp';
 
 export { TRACEROUTE_MAX_HOPS, traceroute } from './traceroute';
