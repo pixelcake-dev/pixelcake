@@ -227,7 +227,7 @@ add interface <n>.<vlan> [on] <router>
 remove interface <n>.<vlan> [from] <router>
 ```
 
-Una sottointerfaccia è l'interfaccia di una VLAN su una porta di un router o di un firewall (router on a stick): `1.10` è la VLAN 10 sulla porta 1. La prima impostazione la crea (`ip`, `up`, `down`, `zone`, `nat` e `pool` funzionano come su una porta); `add interface` ne crea una senza indirizzo. Switch e host rifiutano. Un indirizzo su una rete in cui è già un'altra interfaccia del router viene rifiutato.
+Una sottointerfaccia è l'interfaccia di una VLAN su una porta di un router o di un firewall (router on a stick): `1.10` è la VLAN 10 sulla porta 1. La prima impostazione la crea (`ip`, `up`, `down`, `zone`, `nat` e `pool` funzionano come su una porta); `add interface` ne crea una senza indirizzo. Switch e host rifiutano. Una sottointerfaccia non può stare nella stessa rete di un'altra interfaccia del router: un indirizzo che la mette sulla rete di una porta, di una scheda o di un'altra sottointerfaccia viene rifiutato, e così anche l'indirizzo di una porta sulla rete di una sottointerfaccia. Una sovrapposizione fra due porte non viene controllata, qui come nella finestra.
 
 ## add vlan, remove vlan {#device-vlans}
 

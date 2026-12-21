@@ -4,6 +4,7 @@ import {
   firstInterfaceProblem,
   nativeVlanProblem,
   nicProblems,
+  portOverlapsSubinterface,
   portProblems,
   portsCarryAddress,
   readVlanText,
@@ -370,6 +371,26 @@ describe('what is wrong with a sub-interface as typed', () => {
     const bad = [stick(sub(), sub({ vlan: 20, ip: '192.168.10.9' }))];
     expect(firstInterfaceProblem('Router', bad, [])).toMatch(/^Porta 1\.10: 192\.168\.10\.0\/24 si sovrappone/);
     expect(firstInterfaceProblem('Router', [stick(sub(), sub({ vlan: 20, ip: '192.168.20.1' }))], [])).toBeUndefined();
+  });
+
+  it('a port on the network of a sub-interface, said from the side of the port; two ports are not looked at', () => {
+    const port2 = (ip: string, subnet = MASK) => port({ id: 2, ip, subnet });
+    const ports = [stick(sub()), port2('192.168.10.9')];
+    expect(portOverlapsSubinterface('Router', ports, 2)).toBe(
+      '192.168.10.0/24 si sovrappone a porta 1.10 (192.168.10.0/24): due interfacce dello stesso dispositivo non possono stare nella stessa rete'
+    );
+    // the notice that refuses to save the device says so too
+    expect(firstInterfaceProblem('Router', ports, [])).toBeDefined();
+    // its own sub-interfaces, and a wider network around one
+    expect(portOverlapsSubinterface('Router', [stick(sub({ ip: '192.168.1.9' }))], 1)).toMatch(/porta 1\.10/);
+    expect(portOverlapsSubinterface('Router', [stick(sub()), port2('192.168.0.1', '255.255.0.0')], 2)).toMatch(
+      /^192\.168\.0\.0\/16 si sovrappone a porta 1\.10/
+    );
+    // another port, a network apart, a port with no address, a switch
+    expect(portOverlapsSubinterface('Router', [stick(sub()), port2('192.168.1.9')], 2)).toBeUndefined();
+    expect(portOverlapsSubinterface('Router', [stick(sub()), port2('192.168.11.1')], 2)).toBeUndefined();
+    expect(portOverlapsSubinterface('Router', [stick(sub()), port({ id: 2 })], 2)).toBeUndefined();
+    expect(portOverlapsSubinterface('Switch', ports, 2)).toBeUndefined();
   });
 
   it('the notice names a sub-interface without a good VLAN by its place on the port', () => {

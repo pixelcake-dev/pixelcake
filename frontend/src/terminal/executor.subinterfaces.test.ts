@@ -10,6 +10,7 @@ import { useNetworkStore } from '@/store/networkStore';
 import { usePresentationStore } from '@/store/presentationStore';
 import { setLanguage } from '@/i18n';
 import { parseProjectFile } from '@/utils/projectFile';
+import { firstInterfaceProblem } from '@/utils/interfaceProblems';
 import fixture from '../../../documentation/fixtures/building-router-on-a-stick.pixelcake.json?raw';
 
 vi.mock('sonner', () => ({
@@ -227,6 +228,34 @@ describe('interface <port>.<vlan> …', () => {
   it('works inside use <device>', () => {
     say('use R-1');
     expect(say('interface 1.10 down', 'R-1')).toEqual(['port 1.10 on R-1 is now down']);
+  });
+});
+
+describe('the address of a port, next to the sub-interfaces of the router', () => {
+  const overlap = (network: string, peer: string) =>
+    `${network} overlaps ${peer}: two interfaces of one device cannot share a network`;
+
+  it('refuses a port on the network of a sub-interface, in English whatever the language', () => {
+    setLanguage('it');
+    expect(say('interface 2 ip 192.168.10.9/24 on R-1')).toEqual([
+      overlap('192.168.10.0/24', 'port 1.10 (192.168.10.0/24)'),
+    ]);
+    // its own sub-interfaces too
+    expect(say('interface 1 ip 192.168.20.9/24 on R-1')).toEqual([
+      overlap('192.168.20.0/24', 'port 1.20 (192.168.20.0/24)'),
+    ]);
+    // a wider network that holds one
+    expect(say('interface 3 ip 192.168.0.1/16 on R-1')).toEqual([
+      overlap('192.168.0.0/16', 'port 1.10 (192.168.10.0/24)'),
+    ]);
+    const ports = device('R-1').ports!;
+    expect(ports.map((p) => p.ip)).toEqual(['192.168.1.1', '203.0.113.2', undefined, undefined]);
+    expect(firstInterfaceProblem('Router', ports, [])).toBeUndefined();
+  });
+
+  it('accepts a port on the network of another port, as the window does', () => {
+    expect(say('interface 3 ip 192.168.1.5/24 on R-1')).toEqual(['port 3 on R-1: 192.168.1.5 / 255.255.255.0']);
+    expect(firstInterfaceProblem('Router', device('R-1').ports!, [])).toBeUndefined();
   });
 });
 

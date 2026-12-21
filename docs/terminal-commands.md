@@ -547,8 +547,11 @@ port is cabled to a switch trunk.
   can publish.
 - A cable is never attached to a sub-interface: it is attached to the port.
   If the port is down, so are its sub-interfaces.
-- Two interfaces of one router cannot share a network: the terminal refuses
-  an address that overlaps another interface.
+- A sub-interface cannot share a network with another interface of its
+  router: the terminal refuses an address that puts a sub-interface on a
+  network that overlaps that of a port, a card or another sub-interface of
+  the device, whether it is typed on the sub-interface or on the port. An
+  overlap between two ports is not checked, in the terminal as in the window.
 - A native VLAN is not modelled on a router port: untagged frames belong to
   the port. A switch whose native VLAN is 10, facing a router with `1.10`,
   sends VLAN 10 untagged to the port, not to `1.10`.

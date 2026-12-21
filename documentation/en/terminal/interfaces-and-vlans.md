@@ -227,7 +227,7 @@ add interface <n>.<vlan> [on] <router>
 remove interface <n>.<vlan> [from] <router>
 ```
 
-A sub-interface is the interface of one VLAN on a port of a router or a firewall (a router on a stick): `1.10` is VLAN 10 on port 1. The first setting makes it (`ip`, `up`, `down`, `zone`, `nat` and `pool` work as on a port); `add interface` makes one with no address. A switch or a host refuses. An address on a network another interface of the router is on is refused.
+A sub-interface is the interface of one VLAN on a port of a router or a firewall (a router on a stick): `1.10` is VLAN 10 on port 1. The first setting makes it (`ip`, `up`, `down`, `zone`, `nat` and `pool` work as on a port); `add interface` makes one with no address. A switch or a host refuses. A sub-interface cannot share a network with another interface of the router: an address that puts it on the network of a port, a card or another sub-interface is refused, and so is a port address on the network of a sub-interface. An overlap between two ports is not checked, here as in the window.
 
 ## add vlan, remove vlan {#device-vlans}
 

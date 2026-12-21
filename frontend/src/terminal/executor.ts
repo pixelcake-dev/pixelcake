@@ -9,7 +9,7 @@
 import { useNetworkStore } from '@/store/networkStore';
 import { usePresentationStore } from '@/store/presentationStore';
 import { dictionaryOf } from '@/i18n';
-import { subinterfaceProblems } from '@/utils/interfaceProblems';
+import { portOverlapsSubinterface, subinterfaceProblems } from '@/utils/interfaceProblems';
 import { impactOf } from '@/utils/impactMemo';
 import type { SimulationOutcome } from '@/store/simulationStore';
 import { flowOutcome, traceOutcome } from '@/utils/answerOutcome';
@@ -2123,8 +2123,14 @@ function runInterface(
       // The mask: the prefix typed, else the one already there, else /24
       const subnet =
         setting.prefix !== undefined ? prefixToMask(setting.prefix) : iface.subnet || DEFAULT_MASK;
-      if (iface.kind === 'port') savePort(device, { ...iface.port, ip: setting.address, subnet });
-      else if (wasOnDhcp) saveNic(device, { ...without(iface.nic, 'dhcp'), ip: setting.address, subnet });
+      if (iface.kind === 'port') {
+        // Its network must not be that of a sub-interface of the device
+        const port: Port = { ...iface.port, ip: setting.address, subnet };
+        const ports = (device.ports ?? []).map((p) => (p.id === port.id ? port : p));
+        const overlap = portOverlapsSubinterface(device.type, ports, port.id, dictionaryOf('en'));
+        if (overlap) return [err(overlap)];
+        savePort(device, port);
+      } else if (wasOnDhcp) saveNic(device, { ...without(iface.nic, 'dhcp'), ip: setting.address, subnet });
       else saveNic(device, { ...iface.nic, ip: setting.address, subnet });
       return [
         ok(`${name}: ${setting.address} / ${subnet}`),
