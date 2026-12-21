@@ -19,7 +19,7 @@ import type {
   ProjectVlan,
   StoredCanvas,
 } from '@/types';
-import { PROJECT_FILE_FORMAT, PROJECT_FILE_VERSION } from '@/types';
+import { PROJECT_FILE_FORMAT, PROJECT_FILE_LATEST_VERSION, PROJECT_FILE_VERSION } from '@/types';
 import { isLinkDelay, isLinkLength, isLinkMedium, normalizeAddressing, normalizeBindings } from '@/engine';
 import { cleanupConnections } from '@/utils/cleanupConnections';
 import { isValidIP } from '@/utils/ipHelpers';
@@ -331,13 +331,13 @@ export function projectFileVersion(project: ProjectFile): ProjectFileVersion {
             (port.nativeVlan !== undefined && port.nativeVlan !== 1)
         )
       ) {
-        return 2;
+        return PROJECT_FILE_LATEST_VERSION;
       }
       const forwards = Array.isArray(device.portForwards) ? device.portForwards : [];
-      if (forwards.some(forward => forward.vlan !== undefined)) return 2;
+      if (forwards.some(forward => forward.vlan !== undefined)) return PROJECT_FILE_LATEST_VERSION;
     }
   }
-  return 1;
+  return PROJECT_FILE_VERSION;
 }
 
 /**
@@ -985,7 +985,7 @@ function readProject(text: string, warnings: string[]): ProjectFile {
     data.version < 1
   ) {
     throw new ProjectFileError(words().errors.versionNotValid);
-  } else if (data.version > PROJECT_FILE_VERSION) {
+  } else if (data.version > PROJECT_FILE_LATEST_VERSION) {
     throw new ProjectFileError(words().errors.newerVersion(data.version));
   }
 
@@ -1026,7 +1026,7 @@ function readProject(text: string, warnings: string[]): ProjectFile {
 
   const project: ProjectFile = {
     format: PROJECT_FILE_FORMAT,
-    version: 1,
+    version: PROJECT_FILE_VERSION,
     name,
     description,
     savedAt: typeof data.savedAt === 'string' ? data.savedAt : '',

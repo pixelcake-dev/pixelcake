@@ -49,11 +49,14 @@ export interface ProjectTemplates {
 
 export const PROJECT_FILE_FORMAT = 'pixelcake-project';
 /**
- * The newest version this app reads. A file is written as version 1 unless
- * the drawing uses something version 1 readers would get wrong (see
- * `projectFileVersion` in utils/projectFile.ts and docs/project-file.md).
+ * The version a project file is written in unless its drawing needs the next
+ * one (see `projectFileVersion` in utils/projectFile.ts and
+ * docs/project-file.md): what a 0.9.5 reader opens.
  */
-export const PROJECT_FILE_VERSION = 2;
+export const PROJECT_FILE_VERSION = 1;
+
+/** The newest version this app reads: 2, for a drawing with sub-interfaces, a native VLAN or a forward with a VLAN */
+export const PROJECT_FILE_LATEST_VERSION = 2;
 
 /** The versions a project file is written in */
 export type ProjectFileVersion = 1 | 2;
