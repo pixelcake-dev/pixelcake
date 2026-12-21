@@ -942,6 +942,26 @@ describe('a router on a stick that refuses the frame of the sender at its own in
     expect(traceRoute('srv1', 'pc3', without(30)).failureReason).toBe('R-1 has no sub-interface for VLAN 30 on port 1');
   });
 
+  it('with no sub-interface for VLAN 10, put in VLAN 10 the old way by a cable that is cut: the cut cable is the reason', () => {
+    // port 3 of R-1 (192.168.10.1) is on port 23 of SW-1, in VLAN 10: the hosts of VLAN 10 go that way
+    const pc4 = staticHost('pc4', 'PC-4', '192.168.10.20', '192.168.10.1', 3, 10);
+    const t = routerOnAStick({
+      router: {
+        ports: [
+          port(1, { ip: '192.168.1.1', subnet: MASK, subinterfaces: stickSubs().filter(sub => sub.vlan !== 10) }),
+          port(2, { ip: '203.0.113.2', subnet: '255.255.255.252', nat: true }),
+          port(3, { ip: '192.168.10.1', subnet: MASK }),
+        ],
+      },
+      devices: pc4.devices,
+      connections: [...pc4.connections, link('sw1', 'r1', { id: 'old-way', sourcePort: 23, targetPort: 3 })],
+      switchPorts: [...pc4.switchPorts, port(23, { vlan: 10 })],
+    });
+    expect(traceRoute('pc4', 'srv1', t).verdict).toBe('success');
+    const result = traceRoute('pc4', 'srv1', withFailures(t, { devices: [], connections: ['old-way'] }));
+    expect(result.failureReason).toBe('link SW-1–R-1 is down');
+  });
+
   it('down, or its trunk cut, is the same', () => {
     for (const t of [
       withFailures(routerOnAStick(), { devices: ['r1'], connections: [] }),

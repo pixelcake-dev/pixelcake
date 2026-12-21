@@ -635,4 +635,40 @@ describe('the drop that explains a failure', () => {
     // with both cut, the stretch is where it stops
     expect(traceRoute('pc1', 'pc2', cut(t, 'one', 'two')).failureReason).toBe('link SW-1–SW-2 is down');
   });
+
+  it('is on the cable of the gateway, when a parallel cable is refused where it arrives', () => {
+    //  PC-1 ─ SW-1 ═a/b═ R ─ PC-2      a (to port 1, the gateway) is cut; port 2 of R, on b, is off
+    const drawing = (aFirst: boolean) => {
+      const a = link('sw1', 'r', { id: 'a', sourcePort: 2, targetPort: 1 });
+      const b = link('sw1', 'r', { id: 'b', sourcePort: 3, targetPort: 2 });
+      return topo(
+        [
+          host('pc1', '10.0.10.11', '10.0.10.1', { label: 'PC-1' }),
+          sw('sw1', 'SW-1', 3),
+          device({
+            id: 'r',
+            label: 'R',
+            type: 'Router',
+            ports: [
+              port(1, { ip: '10.0.10.1' }),
+              port(2, { ip: '10.0.20.1', enabled: false }),
+              port(3, { ip: '10.0.30.1' }),
+            ],
+          }),
+          host('pc2', '10.0.30.11', '10.0.30.1', { label: 'PC-2' }),
+        ],
+        [
+          link('pc1', 'sw1', { sourceNic: 'nic-1', targetPort: 1 }),
+          ...(aFirst ? [a, b] : [b, a]),
+          link('r', 'pc2', { sourcePort: 3, targetNic: 'nic-1' }),
+        ]
+      );
+    };
+    for (const aFirst of [true, false]) {
+      expect(traceRoute('pc1', 'pc2', drawing(aFirst)).verdict).toBe('success');
+      const result = traceRoute('pc1', 'pc2', cut(drawing(aFirst), 'a'));
+      expect(result.failureReason).toBe('link SW-1–R is down');
+      expect(result.hops.map(h => h.deviceId)).toEqual(['pc1', 'sw1']);
+    }
+  });
 });

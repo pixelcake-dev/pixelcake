@@ -1026,10 +1026,12 @@ function explain(request: L2Request, outcome: WalkOutcome): L2Failure {
 
   // 1. Something on that way dropped the frame. (The cables the frame went
   // along and on from: those of the way to every place it was dropped, and
-  // to every device the search stopped at but the last, where it stopped)
+  // to every device the search stopped at but the last, where it stopped;
+  // a frame refused where it arrived did not go on from that cable either)
   const crossed = new Set<NetworkConnection>();
   const stopped = [...outcome.hosts, ...outcome.routers, ...outcome.candidates.map(candidate => candidate.node)];
-  for (const node of [...outcome.drops.map(drop => drop.node), ...stopped.map(node => node.prev)]) {
+  const reachedBy = (drop: Drop) => (drop.link && drop.node.link?.id === drop.link.id ? drop.node.prev : drop.node);
+  for (const node of [...outcome.drops.map(reachedBy), ...stopped.map(node => node.prev)]) {
     if (!node) continue;
     for (const step of nodePath(node)) if (step.link) crossed.add(step.link);
   }
