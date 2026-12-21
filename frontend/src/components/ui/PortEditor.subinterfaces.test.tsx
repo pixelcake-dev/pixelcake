@@ -2,7 +2,8 @@
  * PortEditor and PortGrid — the sub-interfaces of a router or firewall port
  * (a router on a stick) and the native VLAN of a switch trunk, typed straight
  * into the form of the window: the same fields as the port, the problems said
- * under them, and what the engine reads from the result.
+ * under them, and what the engine reads from the result. And the lines of the
+ * sub-interfaces in the ports overview of the first screen.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -13,6 +14,7 @@ import { listInterfaces, portVlanMode } from '@/engine';
 import { tidyPort } from '@/utils/interfaceProblems';
 import PortEditor from './PortEditor';
 import PortGrid from './PortGrid';
+import { RoutedPortsOverview } from './PortsOverview';
 
 const MASK = '255.255.255.0';
 
@@ -328,6 +330,27 @@ describe('PortEditor — native VLAN of a trunk', () => {
     fireEvent.change(screen.getByLabelText('Modalità della porta'), { target: { value: 'access' } });
     expect(port().portType).toBe('access');
     expect(port().nativeVlan).toBeUndefined();
+  });
+});
+
+describe('RoutedPortsOverview — the line of a sub-interface', () => {
+  const ports: Port[] = [
+    { id: 3, enabled: true, subinterfaces: [{ vlan: 10, ip: '192.168.10.1', subnet: MASK }] },
+  ];
+  /** The column «Collegata a» of the line of sub-interface 3.10 */
+  const linkedOf3_10 = (linkedPorts: ReadonlyMap<number, string>) => {
+    render(<RoutedPortsOverview ports={ports} showZone={false} linkedPorts={linkedPorts} onOpenPort={() => {}} />);
+    return within(screen.getByTestId('overview-sub-3.10')).getAllByRole('cell')[2];
+  };
+
+  it('says it uses the cable of its port when the port has one', () => {
+    expect(linkedOf3_10(new Map([[3, 'SW-1 (porta 24)']]))).toHaveTextContent('con etichetta, sul cavo della porta 3');
+  });
+
+  it('names no cable when its port has none', () => {
+    const cell = linkedOf3_10(new Map());
+    expect(cell).toHaveTextContent(/^—$/);
+    expect(cell).not.toHaveTextContent(/cavo/);
   });
 });
 
