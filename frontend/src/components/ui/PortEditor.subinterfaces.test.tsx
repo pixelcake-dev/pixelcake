@@ -295,6 +295,19 @@ describe('PortEditor — native VLAN of a trunk', () => {
     expect(port().nativeVlan).toBe(99);
   });
 
+  it('refuses a list, saying the native VLAN is one: the port is a trunk already', () => {
+    const { port } = renderEditor(
+      { id: 24, enabled: true, portType: 'trunk', vlan: [10, 20], nativeVlan: 99 },
+      'Switch'
+    );
+    for (const typed of ['10, 20', '10 20']) {
+      fireEvent.change(screen.getByLabelText(NATIVE), { target: { value: typed } });
+      expect(screen.getByRole('alert')).toHaveTextContent('La VLAN nativa è una sola: scrivi un numero da 1 a 4094');
+      expect(screen.queryByText(/porta di accesso/)).not.toBeInTheDocument();
+      expect(port().nativeVlan).toBe(99);
+    }
+  });
+
   it('turning the port into an access port drops its native VLAN', () => {
     const { port } = renderEditor(
       { id: 24, enabled: true, portType: 'trunk', vlan: [10, 20], nativeVlan: 99 },

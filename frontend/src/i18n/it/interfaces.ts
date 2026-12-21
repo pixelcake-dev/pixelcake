@@ -242,6 +242,7 @@ export const interfaces = {
     addressOrNoMask: 'Inserisci un indirizzo IP oppure svuota la subnet mask',
     notVlan: (value: string | number) => `${value} non è una VLAN: il numero va da 1 a 4094`,
     accessPortOneVlan: 'Una porta di accesso sta in una sola VLAN: per più VLAN serve un trunk',
+    nativeVlanOne: 'La VLAN nativa è una sola: scrivi un numero da 1 a 4094',
     subVlanRepeated: (vlan: number) => `La VLAN ${vlan} ha già una sottointerfaccia su questa porta`,
     networkOverlaps: (network: string, peer: string) =>
       `${network} si sovrappone a ${peer}: due interfacce dello stesso dispositivo non possono stare nella stessa rete`,

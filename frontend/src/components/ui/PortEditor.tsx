@@ -8,6 +8,7 @@ import {
   DEFAULT_PORT_SUBNET,
   portProblems,
   portsCarryAddress,
+  readNativeVlanText,
   readVlanText,
   vlanText,
 } from '@/utils/interfaceProblems';
@@ -104,7 +105,7 @@ const NativeVlanField: React.FC<{
   const t = useT();
   const say = t.interfaces.port;
   const [text, setText] = useState(() => (nativeVlan === undefined ? '' : String(nativeVlan)));
-  const reading = readVlanText('access', text);
+  const reading = readNativeVlanText(text);
   return (
     <TextField
       id="port-native-vlan"
@@ -117,10 +118,10 @@ const NativeVlanField: React.FC<{
       span={2}
       onChange={(e) => {
         setText(e.target.value);
-        const read = readVlanText('access', e.target.value);
+        const read = readNativeVlanText(e.target.value);
         if (read.error) return;
         // (VLAN 1 is what a trunk has when nothing is said: it is not kept as a setting)
-        onChange(typeof read.vlan === 'number' && read.vlan !== 1 ? read.vlan : undefined);
+        onChange(read.vlan !== undefined && read.vlan !== 1 ? read.vlan : undefined);
       }}
     />
   );

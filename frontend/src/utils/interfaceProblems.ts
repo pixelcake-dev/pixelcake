@@ -352,6 +352,19 @@ export function readVlanText(
   return { vlan: numbers };
 }
 
+/**
+ * What is typed in the native VLAN field of a trunk, read: one number, as on
+ * an access port, but a list is refused in the words of a trunk (it has one
+ * native VLAN), not in those of an access port.
+ */
+export function readNativeVlanText(text: string): { vlan: number | undefined; error?: string } {
+  const reading = readVlanText('trunk', text);
+  if (reading.error) return { vlan: undefined, error: reading.error };
+  const vlans = Array.isArray(reading.vlan) ? reading.vlan : [];
+  if (vlans.length > 1) return { vlan: undefined, error: getT().interfaces.problems.nativeVlanOne };
+  return { vlan: vlans[0] };
+}
+
 /** What the VLAN field shows for the VLAN a port has */
 export function vlanText(vlan: Port['vlan']): string {
   if (vlan === undefined) return '';

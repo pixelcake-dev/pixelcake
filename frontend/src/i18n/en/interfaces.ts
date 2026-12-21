@@ -247,6 +247,7 @@ export const interfaces: Dictionary['interfaces'] = {
     addressOrNoMask: 'Enter an IP address or clear the subnet mask',
     notVlan: (value: string | number) => `${value} is not a valid VLAN: the number must be between 1 and 4094`,
     accessPortOneVlan: 'An access port is in one VLAN only: several VLANs need a trunk',
+    nativeVlanOne: 'A trunk has one native VLAN: type a single number from 1 to 4094',
     subVlanRepeated: (vlan: number) => `VLAN ${vlan} already has a sub-interface on this port`,
     networkOverlaps: (network: string, peer: string) =>
       `${network} overlaps ${peer}: two interfaces of one device cannot share a network`,
