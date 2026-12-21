@@ -21,16 +21,17 @@ describe('portVlanMode', () => {
     expect(portVlanMode(port(1, { portType: 'trunk', vlan: [10, 20] }))).toEqual({
       kind: 'trunk',
       vlans: [10, 20],
+      native: 1,
     });
   });
 
   it('a trunk without a list carries every VLAN', () => {
-    expect(portVlanMode(port(1, { portType: 'trunk' }))).toEqual({ kind: 'trunk', vlans: [] });
+    expect(portVlanMode(port(1, { portType: 'trunk' }))).toEqual({ kind: 'trunk', vlans: [], native: 1 });
   });
 
   it('reads the odd combinations the way they were meant', () => {
     // a single VLAN typed on a trunk, a one-entry list left on an access port
-    expect(portVlanMode(port(1, { portType: 'trunk', vlan: 10 }))).toEqual({ kind: 'trunk', vlans: [10] });
+    expect(portVlanMode(port(1, { portType: 'trunk', vlan: 10 }))).toEqual({ kind: 'trunk', vlans: [10], native: 1 });
     expect(portVlanMode(port(1, { portType: 'access', vlan: [10] }))).toEqual({
       kind: 'access',
       vlan: 10,
@@ -39,6 +40,7 @@ describe('portVlanMode', () => {
     expect(portVlanMode(port(1, { portType: 'access', vlan: [10, 20] }))).toEqual({
       kind: 'trunk',
       vlans: [10, 20],
+      native: 1,
     });
   });
 

@@ -177,7 +177,7 @@ describe('PortEditor — VLAN of a switch port', () => {
     const { port } = renderEditor({ id: 8, enabled: true, portType: 'trunk' }, 'Switch');
     type(TRUNK, '10, 20,30');
     expect(port()).toMatchObject({ portType: 'trunk', vlan: [10, 20, 30] });
-    expect(portVlanMode(port())).toEqual({ kind: 'trunk', vlans: [10, 20, 30] });
+    expect(portVlanMode(port())).toEqual({ kind: 'trunk', vlans: [10, 20, 30], native: 1 });
   });
 
   it('a list is typed a character at a time: the comma stays in the field', () => {
@@ -194,7 +194,7 @@ describe('PortEditor — VLAN of a switch port', () => {
     const { port } = renderEditor({ id: 8, enabled: true, portType: 'access' }, 'Switch');
     type(MODE, 'trunk');
     expect(port().vlan).toBeUndefined();
-    expect(portVlanMode(port())).toEqual({ kind: 'trunk', vlans: [] });
+    expect(portVlanMode(port())).toEqual({ kind: 'trunk', vlans: [], native: 1 });
   });
 
   it('emptying the field takes the VLAN off the port', () => {

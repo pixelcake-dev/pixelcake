@@ -9,7 +9,9 @@
  *    access points and hubs alone is not judged.
  *  - It is a storm in the VLANs that really go round, by the rules a frame
  *    is delivered by (see ./frames): a cable that does not carry a VLAN
- *    breaks the loop for it, and so does a port that drops it.
+ *    breaks the loop for it, and so does a port that drops it. A trunk's
+ *    native VLAN crosses untagged, so two ends with different native VLANs
+ *    take a frame from one VLAN into the other on the way round.
  *  - It takes down the VLAN on every bridge its broadcast gets to, not only
  *    on the loop: across bridges, as any broadcast (see broadcastReach in
  *    ./l2), over the ports that are not blocked.
@@ -20,6 +22,7 @@
 import type { NetworkDevice } from '@/types';
 import { hasInterfaceAddresses } from './addressing';
 import { enterBridge, leave } from './frames';
+import { subInterfacesOf } from './interfaces';
 import type { DeviceInterface } from './interfaces';
 import type { StormHit, StpStorm, UpCable } from './stp';
 import { forwardingRole, isSwitchLike } from './topology';
@@ -165,8 +168,13 @@ function vlansAround(devices: NetworkDevice[], cables: UpCable[]): Map<string, S
     ...(device.vlan ?? []),
     ...(device.ports ?? []).flatMap(port => {
       const mode = portVlanMode(port);
-      return mode.kind === 'trunk' ? mode.vlans : [mode.vlan];
+      return mode.kind === 'trunk' ? [...mode.vlans, mode.native] : [mode.vlan];
     }),
+  ];
+  /** What a device that does not carry frames sends into the part: its own VLANs, those of its sub-interfaces */
+  const sent = (device: NetworkDevice): number[] => [
+    ...(device.vlan ?? []),
+    ...(device.ports ?? []).flatMap(port => subInterfacesOf(device, port).map(sub => sub.vlan)),
   ];
   for (const device of devices) {
     if (carries(device)) around.set(device.id, new Set([DEFAULT_VLAN, ...written(device)]));
@@ -177,9 +185,9 @@ function vlansAround(devices: NetworkDevice[], cables: UpCable[]): Map<string, S
       for (const vlan of b) a.add(vlan);
       for (const [id, set] of around) if (set === b) around.set(id, a);
     } else if (a && !b) {
-      for (const vlan of ends[1].device.vlan ?? []) a.add(vlan);
+      for (const vlan of sent(ends[1].device)) a.add(vlan);
     } else if (b && !a) {
-      for (const vlan of ends[0].device.vlan ?? []) b.add(vlan);
+      for (const vlan of sent(ends[0].device)) b.add(vlan);
     }
   }
   return around;

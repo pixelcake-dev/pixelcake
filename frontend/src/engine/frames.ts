@@ -23,6 +23,11 @@ export interface Frame {
   accessPort?: string;
   /** "port 8 on SW-1": the trunk port that put the tag on */
   taggedBy?: string;
+  /**
+   * "port 24 on SW-1": the trunk port it left untagged by, as its native VLAN
+   * (`accessVlan`), to tell when the trunk at the other end has another one
+   */
+  nativeFrom?: string;
   /** True once a VLAN-aware switch handled the frame */
   crossedAware: boolean;
 }
@@ -67,9 +72,16 @@ export function leave(node: FrameAt, near: DeviceInterface | undefined): { frame
   if (!trunkCarries(mode, node.vlan)) {
     return { reason: `VLAN ${node.vlan} does not leave through ${port}: it is ${describePortVlan(mode)}` };
   }
-  // The default VLAN travels untagged on a trunk
-  return node.vlan === DEFAULT_VLAN
-    ? { frame: { crossedAware: true, accessVlan: DEFAULT_VLAN, accessPort: `${port} is ${describePortVlan(mode)}` } }
+  // The native VLAN travels untagged on a trunk
+  return node.vlan === mode.native
+    ? {
+        frame: {
+          crossedAware: true,
+          accessVlan: mode.native,
+          accessPort: `${port} is ${describePortVlan(mode)}`,
+          nativeFrom: port,
+        },
+      }
     : { frame: { crossedAware: true, tag: node.vlan, taggedBy: port } };
 }
 
@@ -109,6 +121,7 @@ export function enterBridge(
   }
 
   let vlans: number[];
+  const notes: string[] = [];
   if (far?.kind !== 'port') {
     // Way in not attached to a port: the port rule cannot be applied
     vlans = [frame.tag ?? DEFAULT_VLAN];
@@ -142,12 +155,19 @@ export function enterBridge(
         };
       }
     } else {
-      if (!trunkCarries(mode, DEFAULT_VLAN)) {
+      // Untagged on a trunk: the native VLAN
+      if (!trunkCarries(mode, mode.native)) {
         return {
           reason: `${port} is ${describePortVlan(mode)}: untagged traffic from ${previous.label} is not carried`,
         };
       }
-      vlans = [DEFAULT_VLAN];
+      vlans = [mode.native];
+      if (frame.nativeFrom !== undefined && frame.accessVlan !== undefined && frame.accessVlan !== mode.native) {
+        notes.push(
+          `native VLAN mismatch between ${frame.nativeFrom} (VLAN ${frame.accessVlan}) and ` +
+            `${port} (VLAN ${mode.native}): untagged frames change VLAN`
+        );
+      }
     }
   }
 
@@ -160,5 +180,5 @@ export function enterBridge(
     }
     vlans = known;
   }
-  return { vlans, notes: [] };
+  return { vlans, notes };
 }

@@ -172,8 +172,8 @@ describe('createCompanySample — structure', () => {
     expect(mode('SW-Uffici', 1)).toEqual({ kind: 'access', vlan: 10, explicit: true });
     expect(mode('SW-Uffici', 4)).toEqual({ kind: 'access', vlan: 20, explicit: true });
     // One cable carries both VLANs between the two switches
-    expect(mode('SW-Uffici', 8)).toEqual({ kind: 'trunk', vlans: [10, 20] });
-    expect(mode('SW-Core', 1)).toEqual({ kind: 'trunk', vlans: [10, 20] });
+    expect(mode('SW-Uffici', 8)).toEqual({ kind: 'trunk', vlans: [10, 20], native: 1 });
+    expect(mode('SW-Core', 1)).toEqual({ kind: 'trunk', vlans: [10, 20], native: 1 });
     expect(mode('SW-Server', 8)).toEqual({ kind: 'access', vlan: 30, explicit: true });
 
     expect(device('FW-Edge').ports?.map(p => p.securityZone)).toEqual(['trust', 'dmz', 'untrust', undefined]);
