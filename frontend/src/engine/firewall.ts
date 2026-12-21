@@ -23,11 +23,13 @@
  * is blocked. A router with no rules, or with all of them switched off,
  * filters nothing.
  *
- * Zones are a property of the firewall's ports, so a rule naming a zone can
- * only be evaluated when the link is attached to a port that is in a zone:
- * otherwise the rule is skipped and the verdict says which of the two is
- * missing. When the implicit deny then blocks the packet, its reason names
- * the rules skipped and the side with no zone, so that it says what to fix.
+ * Zones are a property of the firewall's ports (and of their sub-interfaces:
+ * a packet tagged for one arrives on it, see ./l2, and one routed out of it
+ * leaves by it), so a rule naming a zone can only be evaluated when the link
+ * is attached to a port that is in a zone: otherwise the rule is skipped and
+ * the verdict says which of the two is missing. When the implicit deny then
+ * blocks the packet, its reason names the rules skipped and the side with no
+ * zone, so that it says what to fix.
  *
  * Pure and deterministic: no React, no Zustand, no side effects.
  */
@@ -106,8 +108,11 @@ function matchSide(selector: string, ip: string, zone: Zone | undefined): SideMa
   return networkContains(network, ip) ? 'match' : 'no-match';
 }
 
+/** The zone of a port or of a sub-interface (its own, not its port's); a card has none */
 function zoneOf(iface: DeviceInterface | undefined): Zone | undefined {
-  return iface?.kind === 'port' ? iface.port.securityZone : undefined;
+  if (iface?.kind === 'port') return iface.port.securityZone;
+  if (iface?.kind === 'sub') return iface.sub.securityZone;
+  return undefined;
 }
 
 /** Why one side of a crossing has no zone: the link end is not attached, or its interface is in none */

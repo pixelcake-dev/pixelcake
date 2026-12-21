@@ -22,7 +22,7 @@
 
 import type { NetworkConnection, NetworkDevice } from '@/types';
 import type { Failures, Topology } from './types';
-import { boundInterface, interfacePhrase, listInterfaces } from './interfaces';
+import { boundInterface, cabledInterface, interfacePhrase, listInterfaces } from './interfaces';
 import { memoSlot, rememberedFor } from './memo';
 import { connectionsOf, devicesById } from './topology';
 
@@ -100,10 +100,14 @@ function lineDownReason(
  * not work when it is cut, when the device at its other end is down, or when
  * the interface at its other end is switched off.
  *
+ * A sub-interface (see ./interfaces) is in the map when its port is: it has
+ * the cables of its port.
+ *
  * An interface nothing is attached to is not in the map: there is no failure
  * to speak of, and layer 2 reports the missing cable. Nor is an interface of
- * `device` that is itself switched off: the routes that leave by it are
- * already out of use (see lookupRoute in ./addressing).
+ * `device` that is itself switched off (a sub-interface switched off, or on a
+ * port switched off, included): the routes that leave by it are already out
+ * of use (see lookupRoute in ./addressing).
  *
  * Worked out once per topology and device while a memo is in force (see
  * ./memo); the map is not to be changed by the caller.
@@ -120,7 +124,8 @@ const DEAD_INTERFACES = memoSlot('dead interfaces');
 function findDeadInterfaces(device: NetworkDevice, topo: Topology): Map<string, string> {
   const dead = new Map<string, string>();
   const byId = devicesById(topo);
-  const interfaces = new Set(listInterfaces(device).map(iface => iface.key));
+  const all = listInterfaces(device);
+  const interfaces = new Set(all.map(iface => iface.key));
   const working = new Set<string>();
 
   for (const connection of connectionsOf(topo, device.id)) {
@@ -137,6 +142,12 @@ function findDeadInterfaces(device: NetworkDevice, topo: Topology): Map<string, 
     } else if (!working.has(iface.key) && !dead.has(iface.key)) {
       dead.set(iface.key, reason);
     }
+  }
+  // A sub-interface has no cable of its own: it is down with its port
+  for (const iface of all) {
+    if (iface.kind !== 'sub') continue;
+    const reason = dead.get(cabledInterface(iface).key);
+    if (reason !== undefined) dead.set(iface.key, reason);
   }
   return dead;
 }

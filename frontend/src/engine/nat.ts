@@ -13,6 +13,10 @@
  *    is sent on to an address inside. The reply leaves with the address the
  *    flow was sent to, so the sender never sees the inside one.
  *
+ * A sub-interface of a port (see ./interfaces) does both as a port does,
+ * with its own NAT switch and its own address; a forward that names a VLAN
+ * besides the port publishes the address of the sub-interface of that VLAN.
+ *
  * A firewall on the same device looks at the packet between the two steps:
  * the destination is already the real one, the source is still the real one.
  * Its rules name real addresses.
@@ -27,6 +31,7 @@
 import type { NetworkDevice, PortForward, ServiceName } from '@/types';
 import { isValidIP } from '@/utils/ipHelpers';
 import type { Topology } from './types';
+import { subInterfaceAt } from './interfaces';
 import type { DeviceInterface } from './interfaces';
 import { networkContains, parseNetwork } from './addressing';
 import type { Network } from './addressing';
@@ -59,29 +64,51 @@ export function isPrivateAddress(ip: string): boolean {
   return PRIVATE_RANGES.some(range => networkContains(range, ip));
 }
 
-/** True when the interface is a port with NAT switched on */
+/** True when the interface is a port, or a sub-interface, with NAT switched on */
 export function doesNat(iface: DeviceInterface | undefined): boolean {
-  return iface?.kind === 'port' && iface.port.nat === true;
+  if (iface?.kind === 'port') return iface.port.nat === true;
+  if (iface?.kind === 'sub') return iface.sub.nat === true;
+  return false;
 }
 
 /**
- * The address a port with NAT gives to what leaves by it. Undefined when the
- * interface does not do NAT, or has no address to give.
+ * The address a port (or a sub-interface) with NAT gives to what leaves by
+ * it. Undefined when the interface does not do NAT, or has no address to
+ * give.
  */
 export function natAddress(iface: DeviceInterface | undefined): string | undefined {
   if (!iface || !doesNat(iface)) return undefined;
   return isValidIP(iface.ip) ? iface.ip : undefined;
 }
 
-/** The address of the port a forward publishes; undefined when the port has none */
+/** `3`, or `3.10` for the sub-interface of VLAN 10 on port 3: the interface a forward publishes */
+function forwardInterfaceName(forward: PortForward): string {
+  return forward.vlan === undefined ? `${forward.port}` : `${forward.port}.${forward.vlan}`;
+}
+
+/**
+ * The address of the interface a forward publishes ('' when it has none):
+ * its port, or the sub-interface of its VLAN on that port. Undefined when the
+ * device has no such interface.
+ */
+function publishedIp(device: NetworkDevice, forward: PortForward): string | undefined {
+  if (forward.vlan !== undefined) return subInterfaceAt(device, forward.port, forward.vlan)?.ip;
+  const port = device.ports?.find(candidate => candidate.id === forward.port);
+  return port ? (port.ip ?? '') : undefined;
+}
+
+/** The address of the interface a forward publishes; undefined when it has none */
 export function forwardAddress(device: NetworkDevice, forward: PortForward): string | undefined {
-  const ip = device.ports?.find(port => port.id === forward.port)?.ip;
+  const ip = publishedIp(device, forward);
   return ip && isValidIP(ip) ? ip : undefined;
 }
 
-/** A forward in the words of the terminal: `forward web from interface 3 to 172.16.0.10` */
+/**
+ * A forward in the words of the terminal: `forward web from interface 3 to
+ * 172.16.0.10` (`interface 3.10` for a sub-interface)
+ */
 export function describeForward(forward: PortForward): string {
-  return `forward ${forward.service} from interface ${forward.port} to ${forward.to}`;
+  return `forward ${forward.service} from interface ${forwardInterfaceName(forward)} to ${forward.to}`;
 }
 
 /** A forward of a device, with its place in the list (1-based, as shown) */
@@ -139,12 +166,13 @@ export function publications(topo: Topology, insideIp: string, service: ServiceN
 
 /** Why a forward cannot work as written; undefined when it can */
 export function forwardProblem(device: NetworkDevice, forward: PortForward): string | undefined {
-  const port = device.ports?.find(candidate => candidate.id === forward.port);
-  if (!port) return `${device.label} has no interface ${forward.port}`;
-  if (!port.ip || !isValidIP(port.ip)) {
-    return `interface ${forward.port} on ${device.label} has no address to publish`;
+  const name = forwardInterfaceName(forward);
+  const ip = publishedIp(device, forward);
+  if (ip === undefined) return `${device.label} has no interface ${name}`;
+  if (!ip || !isValidIP(ip)) {
+    return `interface ${name} on ${device.label} has no address to publish`;
   }
   if (!isValidIP(forward.to)) return `${forward.to} is not a valid address`;
-  if (port.ip === forward.to) return `${forward.to} is the address of interface ${forward.port} itself`;
+  if (ip === forward.to) return `${forward.to} is the address of interface ${name} itself`;
   return undefined;
 }
