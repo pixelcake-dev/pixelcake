@@ -181,6 +181,84 @@ describe('PortEditor — sub-interfaces', () => {
   });
 });
 
+describe('PortEditor — each sub-interface keeps its own block', () => {
+  const removeFirst = () => fireEvent.click(screen.getByRole('button', { name: 'Rimuovi Porta 1.10' }));
+
+  it('removing one leaves the VLAN typed in the next where it was typed', () => {
+    const { port } = renderEditor(
+      { id: 1, enabled: true, subinterfaces: [{ vlan: 10 }, { vlan: 20 }] },
+      'Router'
+    );
+    fireEvent.change(within(screen.getByTestId('subinterface-1')).getByLabelText('Numero VLAN'), {
+      target: { value: 'abc' },
+    });
+    removeFirst();
+    expect(port().subinterfaces).toHaveLength(1);
+    expect(Number.isNaN(port().subinterfaces?.[0].vlan)).toBe(true);
+    // the field still shows what was typed in it, not the VLAN of the one removed
+    expect(within(screen.getByTestId('subinterface-0')).getByLabelText('Numero VLAN')).toHaveValue('abc');
+  });
+
+  it('removing one does not hand its switched-off DHCP range to the next', () => {
+    const { port } = renderEditor(
+      {
+        id: 1,
+        enabled: true,
+        subinterfaces: [
+          {
+            vlan: 10,
+            ip: '192.168.10.1',
+            subnet: MASK,
+            dhcpServer: { start: '192.168.10.100', end: '192.168.10.199' },
+          },
+          { vlan: 20, ip: '192.168.20.1', subnet: MASK },
+        ],
+      },
+      'Router'
+    );
+    // switched off, the range of 1.10 is put aside: the tick put back would give it back
+    fireEvent.click(row('Porta 1.10').getByLabelText('Server DHCP attivo'));
+    removeFirst();
+    fireEvent.click(row('Porta 1.20').getByLabelText('Server DHCP attivo'));
+    // 1.20 starts from a range of its own network
+    expect(port().subinterfaces?.[0].dhcpServer).toEqual({ start: '192.168.20.100', end: '192.168.20.199' });
+    expect(row('Porta 1.20').queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('removing one leaves the fields of the others as they are, not drawn again', () => {
+    renderEditor(
+      { id: 1, enabled: true, subinterfaces: [{ vlan: 10 }, { vlan: 20 }] },
+      'Router'
+    );
+    const address = row('Porta 1.20').getByLabelText('Indirizzo IP');
+    removeFirst();
+    expect(row('Porta 1.20').getByLabelText('Indirizzo IP')).toBe(address);
+  });
+
+  it('typing in a field keeps the field and its focus', () => {
+    renderEditor(
+      { id: 1, enabled: true, subinterfaces: [{ vlan: 10 }, { vlan: 20 }] },
+      'Router'
+    );
+    const fieldOfSecond = (label: string) =>
+      within(screen.getByTestId('subinterface-1')).getByLabelText(label);
+    for (const [label, typed] of [
+      ['Numero VLAN', '2'],
+      ['Numero VLAN', '25'],
+      ['Indirizzo IP', '192.168.25.1'],
+      ['Subnet mask', MASK],
+      ['Note / descrizione', 'Uffici'],
+    ]) {
+      const field = fieldOfSecond(label);
+      field.focus();
+      fireEvent.change(field, { target: { value: typed } });
+      expect(fieldOfSecond(label)).toBe(field);
+      expect(field).toHaveFocus();
+      expect(field).toHaveValue(typed);
+    }
+  });
+});
+
 describe('PortEditor — native VLAN of a trunk', () => {
   const NATIVE = 'VLAN nativa';
 
