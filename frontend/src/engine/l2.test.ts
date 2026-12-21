@@ -496,3 +496,74 @@ describe('broadcastReach', () => {
     expect(heard(t, 'a').who).toEqual(['H ?']);
   });
 });
+
+// ---------- which drop explains a failure ----------
+
+describe('the drop that explains a failure', () => {
+  /** SW-1, SW-2 with plain ports, `off` switched off */
+  const sw = (id: string, label: string, count: number, off: number[] = []): NetworkDevice =>
+    switchWith(
+      id,
+      Array.from({ length: count }, (_, i) => port(i + 1, off.includes(i + 1) ? { enabled: false } : {})),
+      { label }
+    );
+  const cut = (t: Topology, ...connections: string[]): Topology => ({ ...t, failures: { devices: [], connections } });
+
+  it('is on the way the frame took, not on a shorter way over a cut cable', () => {
+    //  PC-1 ─ SW-1 ─a─ SW-2 ─ PC-2      port 3 of SW-2, towards PC-2, is off
+    //           └─b─ SW-3 ─c─┘          a is cut: the frame goes by SW-3
+    const t = topo(
+      [
+        host('pc1', '10.0.0.1', '', { label: 'PC-1' }),
+        sw('sw1', 'SW-1', 3),
+        sw('sw2', 'SW-2', 3, [3]),
+        sw('sw3', 'SW-3', 2),
+        host('pc2', '10.0.0.2', '', { label: 'PC-2' }),
+      ],
+      [
+        link('pc1', 'sw1', { sourceNic: 'nic-1', targetPort: 1 }),
+        link('sw1', 'sw2', { id: 'a', sourcePort: 2, targetPort: 1 }),
+        link('sw1', 'sw3', { id: 'b', sourcePort: 3, targetPort: 1 }),
+        link('sw3', 'sw2', { id: 'c', sourcePort: 2, targetPort: 2 }),
+        link('sw2', 'pc2', { sourcePort: 3, targetNic: 'nic-1' }),
+      ]
+    );
+    const result = traceRoute('pc1', 'pc2', cut(t, 'a'));
+    expect(result.failureReason).toBe('port 3 on SW-2 is disabled');
+    expect(result.hops.map(h => h.deviceId)).toEqual(['pc1', 'sw1', 'sw3', 'sw2']);
+  });
+
+  it('is the cut cable when there is no other way', () => {
+    const t = topo(
+      [host('pc1', '10.0.0.1', '', { label: 'PC-1' }), sw('sw1', 'SW-1', 2), host('pc2', '10.0.0.2', '', { label: 'PC-2' })],
+      [
+        link('pc1', 'sw1', { sourceNic: 'nic-1', targetPort: 1 }),
+        link('sw1', 'pc2', { id: 'a', sourcePort: 2, targetNic: 'nic-1' }),
+      ]
+    );
+    expect(traceRoute('pc1', 'pc2', cut(t, 'a')).failureReason).toBe('link SW-1–PC-2 is down');
+  });
+
+  it('is not on a cable of a stretch the frame crossed by another cable', () => {
+    //  PC-1 ─ SW-1 ═one/two═ SW-2 ─ PC-2      one is cut, port 3 of SW-2 is off
+    const t = topo(
+      [
+        host('pc1', '10.0.0.1', '', { label: 'PC-1' }),
+        sw('sw1', 'SW-1', 3),
+        sw('sw2', 'SW-2', 3, [3]),
+        host('pc2', '10.0.0.2', '', { label: 'PC-2' }),
+      ],
+      [
+        link('pc1', 'sw1', { sourceNic: 'nic-1', targetPort: 1 }),
+        link('sw1', 'sw2', { id: 'one', sourcePort: 2, targetPort: 1 }),
+        link('sw1', 'sw2', { id: 'two', sourcePort: 3, targetPort: 2 }),
+        link('sw2', 'pc2', { sourcePort: 3, targetNic: 'nic-1' }),
+      ]
+    );
+    const result = traceRoute('pc1', 'pc2', cut(t, 'one'));
+    expect(result.failureReason).toBe('port 3 on SW-2 is disabled');
+    expect(result.hops.map(h => h.viaConnectionId)).toEqual([undefined, 'pc1--sw1', 'two']);
+    // with both cut, the stretch is where it stops
+    expect(traceRoute('pc1', 'pc2', cut(t, 'one', 'two')).failureReason).toBe('link SW-1–SW-2 is down');
+  });
+});

@@ -96,6 +96,8 @@ interface Drop {
   unroutable?: Unroutable;
   /** True when a broadcast storm is what drops it */
   storm?: boolean;
+  /** True when a firewall crossed on the way denies it */
+  firewall?: boolean;
 }
 
 /** A device crossed on the way, with what to say about it */
@@ -169,7 +171,16 @@ export interface L2Failure {
   notes: string[];
   /** Set when the Internet refused the packet for one of its addresses */
   unroutable?: Unroutable;
+  /**
+   * Set when nobody tells the sender of the packet about the drop: a
+   * firewall on the way denied it, a broadcast storm took it, or the
+   * Internet refused it for a private address (see TraceResult.icmpFrom)
+   */
+  silent?: SilentDrop;
 }
+
+/** A drop nobody reports: by a firewall, in a broadcast storm, by the Internet */
+export type SilentDrop = 'firewall' | 'storm' | 'unroutable';
 
 export type L2Result = L2Success | L2Failure;
 
@@ -349,7 +360,7 @@ function walk(request: L2Request, without?: 'blocks' | 'storms'): WalkOutcome {
         const verdict = evaluateFirewall(device, node.arrival, near, packet);
         if (verdict) {
           if (!verdict.allowed) {
-            drop(node, verdict.text);
+            outcome.drops.push({ node, reason: verdict.text, link: connection, firewall: true });
             continue;
           }
           exitNotes.push(verdict.text, ...verdict.skipped);
@@ -630,20 +641,40 @@ function failure(
   topo: Topology,
   reason: string,
   node: Node | undefined,
-  unroutable?: Unroutable
+  unroutable?: Unroutable,
+  silent?: SilentDrop
 ): L2Failure {
   const { hops, notes } = node ? describePath(topo, node) : { hops: [], notes: [] };
   const result: L2Failure = { ok: false, reason, path: hops, notes };
   if (unroutable) result.unroutable = unroutable;
+  if (silent) result.silent = silent;
   return result;
+}
+
+/** The failure a drop found by the search ends in */
+function dropFailure(topo: Topology, drop: Drop): L2Failure {
+  const silent: SilentDrop | undefined = drop.storm
+    ? 'storm'
+    : drop.unroutable
+      ? 'unroutable'
+      : drop.firewall
+        ? 'firewall'
+        : undefined;
+  return failure(topo, drop.reason, drop.node, drop.unroutable, silent);
 }
 
 /**
  * Shortest physical way from the sender to `targetId`, as device ids (sender
- * first): over any cable, also one that is broken (it may be the reason),
- * but not over one that spanning tree blocks (no frame was ever to take it)
+ * first), not over a cable that spanning tree blocks (no frame was ever to
+ * take it). Over cables and devices that work, when they lead there: the
+ * frame went that way, and what dropped it is on it. Else over any cable,
+ * also one that is broken: the failure is the reason.
  */
 function physicalRoute(request: L2Request, targetId: string): string[] | undefined {
+  return routeOver(request, targetId, true) ?? routeOver(request, targetId, false);
+}
+
+function routeOver(request: L2Request, targetId: string, workingOnly: boolean): string[] | undefined {
   const { topo, from } = request;
   const adjacency = buildAdjacency(topo);
   const { blocked } = spanningTree(topo);
@@ -656,6 +687,7 @@ function physicalRoute(request: L2Request, targetId: string): string[] | undefin
     for (const { neighborId, connection } of adjacency.get(currentId) ?? []) {
       if (currentId === from.id && !allowedStart.has(connection.id)) continue;
       if (visited.has(neighborId) || blocked.has(connection.id)) continue;
+      if (workingOnly && (isLinkCut(topo, connection.id) || isDeviceDown(topo, neighborId))) continue;
       visited.add(neighborId);
       parents.set(neighborId, currentId);
       if (neighborId === targetId) {
@@ -674,12 +706,15 @@ function physicalRoute(request: L2Request, targetId: string): string[] | undefin
  * what happened on a cable of the route itself (a drop on a side branch says
  * nothing about the way to the destination). Between entries on the same
  * stretch — parallel cables — the first one `prefer` picks, else the first.
+ * An entry on a cable of a stretch that the frame crossed by another of its
+ * cables (one of `crossed`) does not count: the frame got past it.
  */
 function firstOnRoute<T>(
   items: T[],
   linkOf: (item: T) => NetworkConnection | undefined,
   route: string[] | undefined,
-  prefer: (item: T) => boolean = () => false
+  prefer: (item: T) => boolean = () => false,
+  crossed: ReadonlySet<NetworkConnection> = new Set()
 ): T | undefined {
   if (!route) return undefined;
   /** Position of the cable along the route, -1 when it is not part of it */
@@ -694,11 +729,20 @@ function firstOnRoute<T>(
     return -1;
   };
 
+  /** The stretches the frame crossed, with the cables it crossed them by */
+  const crossedBy = new Map<number, Set<string>>();
+  for (const link of crossed) {
+    const index = stretch(link);
+    if (index >= 0) crossedBy.set(index, (crossedBy.get(index) ?? new Set()).add(link.id));
+  }
+
   let best: T | undefined;
   let bestIndex = Infinity;
   for (const item of items) {
-    const index = stretch(linkOf(item));
+    const link = linkOf(item);
+    const index = stretch(link);
     if (index < 0 || index > bestIndex) continue;
+    if ([...(crossedBy.get(index) ?? [])].some(id => id !== link?.id)) continue;
     if (index < bestIndex || (best !== undefined && !prefer(best) && prefer(item))) {
       best = item;
       bestIndex = index;
@@ -739,7 +783,7 @@ function heldBack(request: L2Request, outcome: WalkOutcome, settle: Settle = () 
   if (outcome.drops.some(drop => drop.storm)) {
     const node = otherwise('storms');
     const hit = node && stormOn(topo, node);
-    if (hit) return failure(topo, hit.reason, hit.node);
+    if (hit) return failure(topo, hit.reason, hit.node, undefined, 'storm');
   }
   if (outcome.heldBack) {
     const node = otherwise('blocks');
@@ -810,14 +854,21 @@ function explain(request: L2Request, outcome: WalkOutcome): L2Failure {
       : []
   );
 
-  // 1. Something on that way dropped the frame
+  // 1. Something on that way dropped the frame. (The cables the frame went
+  // along: those of the way to every place the search got to)
+  const crossed = new Set<NetworkConnection>();
+  const reached = [...outcome.drops.map(drop => drop.node), ...outcome.hosts, ...outcome.routers];
+  for (const node of [...reached, ...outcome.candidates.map(candidate => candidate.node)]) {
+    for (const step of nodePath(node)) if (step.link) crossed.add(step.link);
+  }
   const dropped = firstOnRoute(
     outcome.drops,
     drop => drop.link,
     route,
-    drop => drop.link !== undefined && ownerLinks.has(drop.link.id)
+    drop => drop.link !== undefined && ownerLinks.has(drop.link.id),
+    crossed
   );
-  if (dropped) return failure(topo, dropped.reason, dropped.node, dropped.unroutable);
+  if (dropped) return dropFailure(topo, dropped);
 
   // 2. An end device sits in the way
   const blockingHost = firstOnRoute(
@@ -866,7 +917,7 @@ function explain(request: L2Request, outcome: WalkOutcome): L2Failure {
   // 5. Whatever was dropped anywhere, else nobody is there
   if (outcome.drops.length > 0) {
     const first = outcome.drops.find(drop => drop.storm) ?? outcome.drops[0];
-    return failure(topo, first.reason, first.node, first.unroutable);
+    return dropFailure(topo, first);
   }
   return failure(
     topo,
