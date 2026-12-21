@@ -216,7 +216,7 @@ port 1 on SW-Office has no VLAN of its own now
 interface <n> native <vlan>|none [on] <switch>
 ```
 
-The native VLAN of a trunk: the VLAN whose frames cross the cable untagged. It is VLAN 1 unless the port names another; `none` takes it back to 1. An access port has none, and refuses. Both ends of a cable should agree: with different native VLANs the untagged frames change VLAN.
+The native VLAN of a trunk: the VLAN whose frames cross the cable untagged. It is VLAN 1 unless the port names another; `none` takes it back to 1. An access port has none, and refuses. Both ends of a cable should agree: with different native VLANs the untagged frames change VLAN. The answer warns when the other end of the cable takes these frames elsewhere: a port of a switch, or of a device that works as one, that applies VLANs and puts untagged frames in another VLAN, or a port of a router or a firewall with a sub-interface for that VLAN: the sub-interface no longer gets them.
 
 ## Sub-interfaces {#subinterfaces}
 

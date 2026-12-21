@@ -118,7 +118,7 @@ VLAN   MEMBERS
   SW-Core port 1 is a trunk with native VLAN 10
 ```
 
-The frame of the access point leaves SW-Offices untagged, as VLAN 20, and SW-Core takes it into VLAN 10, where the gateway of the Wi-Fi is not. `show vlans` lists, under the VLANs, every trunk whose native VLAN is not 1. The window says it under the field too: the switch at the other end of the cable must use the same native VLAN. To put it right, give both ends the same native VLAN, or leave both empty.
+The frame of the access point leaves SW-Offices untagged, as VLAN 20, and SW-Core takes it into VLAN 10, where the gateway of the Wi-Fi is not. The terminal warned of it at each change of native VLAN above, naming the port at the other end and the VLAN that port puts untagged frames in. `show vlans` lists, under the VLANs, every trunk whose native VLAN is not 1. The window says it under the field too: the switch at the other end of the cable must use the same native VLAN. To put it right, give both ends the same native VLAN, or leave both empty.
 
 ## From one VLAN to another {#between-vlans}
 
@@ -196,7 +196,7 @@ pixelcake> interface 24 trunk all on SW-1
 port 24 on SW-1 is now a trunk carrying every VLAN
 ```
 
-The native VLAN matters here as well. The router reads an untagged frame as traffic of port 1, never of a sub-interface. If the trunk of SW-1 sends VLAN 30 untagged, the frames of Server-1 arrive on port 1, whose address is not their gateway:
+The native VLAN matters here as well. The router reads an untagged frame as traffic of port 1, never of a sub-interface. If the trunk of SW-1 sends VLAN 30 untagged, the frames of Server-1 arrive on port 1, whose address is not their gateway, and the terminal warns that sub-interface 1.30 no longer gets them:
 
 ```ncl continue
 pixelcake> interface 24 native 30 on SW-1

@@ -34,20 +34,21 @@ stick. `traceroute` (and `tracert`) is no longer `trace`: it sends echo
 requests with a time to live of 1, 2, 3…, and lists the routers that answer,
 each with the address of the interface the probe came in by (as the sender
 sees it: behind a NAT device, the translated one) and the time of its round
-trip; the Internet symbol is one hop with no address and no time,
-`!N` and `!H` mark a router that answers network or host unreachable, and a
-firewall or the Internet that drops the probe in silence ends the list after
-one line of `* * *`. `trace` stays what it was. A ping that fails now says,
+trip; the Internet symbol is one hop with no address and no time, `!N` and
+`!H` mark a router that answers network or host unreachable, and a firewall
+or the Internet that drops the probe in silence ends the list after one line
+of `* * *`. `trace` stays what it was. A ping that fails now says,
 before its usual lines, what the computer that pinged would see: the ICMP
 error a router sent back (`Destination net unreachable.`, `Destination host
 unreachable.`, `TTL expired in transit.`) or `Request timed out.`; nothing for
-a ping that never left its own network. A router or a firewall port takes
-sub-interfaces, one for each VLAN, written `<port>.<vlan>` (`interface 1.10
-ip 192.168.10.1/24 on R-1`): the first setting makes one, `add interface` and
-`remove interface` make and take away. A forward may publish the address of
-one (`add forward web from interface 1.30 to …`). A switch trunk has a native
-VLAN (`interface 24 native 99 on SW-1`). The `show` commands list the
-sub-interfaces, and `show vlans` the native VLAN of a trunk that has not VLAN 1.
+a ping dropped on the sender's own network before any router, firewall, or
+Internet or Cloud symbol. A router or a firewall port takes sub-interfaces,
+one for each VLAN, written `<port>.<vlan>` (`interface 1.10 ip 192.168.10.1/24
+on R-1`): the first setting makes one, `add interface` and `remove interface`
+make and take away. A forward may publish the address of one (`add forward web
+from interface 1.30 to …`). A switch trunk has a native VLAN (`interface 24
+native 99 on SW-1`). The `show` commands list the sub-interfaces, and `show
+vlans` the native VLAN of a trunk that has not VLAN 1.
 
 **New in v0.7:** spanning tree. A switch takes part in the tree unless it is
 turned off on it, and a bridge priority decides which switch is the root
@@ -285,9 +286,10 @@ way: the reason names the device, the port, the route or the rule),
 A router or a firewall that cannot forward a packet tells its sender with an
 ICMP error, from the address of the interface the packet came in by:
 
-- **net unreachable** — it has no route, or the only route leaves by an
-  interface that is switched off or whose cable is cut (a router withdraws
-  such a route);
+- **net unreachable** — it has no way on for the packet: no route, a route
+  whose next hop is on none of its networks, or a way out by an interface that
+  is switched off, has no cable, or whose line is down (its cables cut, the
+  device at the other end down, or the interface there switched off);
 - **host unreachable** — it forwarded the packet and the way after it fails:
   nobody has the address, a cable further on is cut, a VLAN does not match;
 - **time exceeded** — the packet went round a routing loop until its time to
@@ -302,9 +304,11 @@ undoes its translation. No error is sent about an error.
 `ping` prints what the sender sees before its usual lines: `Reply from
 <address>: Destination net unreachable.` (also `host unreachable`, `TTL
 expired in transit`), or `Request timed out.` when nothing came back. A packet
-that never leaves the sender's own network (no gateway, no address, nobody
-answering on it) gets no such line: the computer finds that out by itself.
-The animation shows the error on its way back.
+dropped on the sender's own network before any router, firewall, or Internet
+or Cloud symbol (no gateway, no address, nobody answering on it, a switch that
+stops it, a gateway that refuses the frame at its own port) gets no such line:
+the computer finds that out by itself. The animation shows the error on its
+way back.
 
 The address in `Reply from <address>: …` and in each line of `traceroute` is
 the one the sender sees the answer come from. It is the address of the
@@ -774,7 +778,7 @@ Aliases: `sh` → `show` · `ls`, `list` → `show devices` ·
 | `interface <n> access <vlan> [on] <switch>` | The port becomes an access port in that VLAN |
 | `interface <n> trunk <vlan,vlan,…>\|all [on] <switch>` | The port becomes a trunk for those VLANs (`all`, or no list: every VLAN) |
 | `interface <n> default [on] <switch>` | The port has no VLAN of its own any more |
-| `interface <n> native <vlan>\|none [on] <switch>` | The native VLAN of a trunk: the one whose frames cross the cable untagged (`none`, or 1: the default). Refused on an access port |
+| `interface <n> native <vlan>\|none [on] <switch>` | The native VLAN of a trunk: the one whose frames cross the cable untagged (`none`, or 1: the default). Refused on an access port. The answer warns when the other end of the cable takes these frames elsewhere: a port of a switch, or of a device that works as one, that applies VLANs and puts untagged frames in another VLAN, or a port of a router or a firewall with a sub-interface for that VLAN: the sub-interface no longer gets them |
 | `interface <n>.<vlan> <setting> [on] <router>` | A sub-interface of a router or firewall port: `up\|down`, `ip`, `zone`, `nat`, `pool` as on a port. The first setting makes it when the port is there; refused on switches and hosts. `gateway`, `dns`, `dhcp` and the VLAN settings are refused: it is one VLAN of its port |
 | `add interface <n>.<vlan> [on] <router>` / `remove interface <n>.<vlan> from <router>` | Make a sub-interface with no address, or take it away (a forward that published it is named) |
 | `interface <n> zone trust\|untrust\|dmz\|none [on] <firewall>` | Security zone of a firewall port |
@@ -1143,23 +1147,22 @@ Traceroute stopped: interface eth0 on Server-1 is disabled
 
 ## Not simulated
 
-ARP and MAC tables, dynamic routing,
-gateway redundancy (a host has one gateway per network card), TCP/UDP ports
-beyond the four services. Of sub-interfaces: a native VLAN on a router port,
-sub-interfaces on a switch (a switch has trunks), a cable attached to one
-(it is attached to the port), encapsulations other than a VLAN tag (QinQ),
-and the layer-3 switch with VLAN interfaces. Of ICMP: errors other than net
-unreachable, host unreachable and time exceeded (no redirects, no "packet too
-big"), the rate limits routers put on them, a time to live other than 64, and
-the answer of a router that is not on the way back (a traceroute is ICMP
-only: no UDP probes, no TCP). A real traceroute goes on printing `* * *` up
-to hop 30; ours prints it once and stops where the probe, or the reply of the
-destination, is dropped and no error comes back. A router whose time exceeded
-is lost on its way back gives a line of `* * *` too, but the list goes on.
-Of time: bandwidth
-(a link has a delay, not a speed: a large download takes as long as a ping),
-queues and congestion, jitter and loss; the times of the media and of the
-devices are typical values, not measured ones.
+ARP and MAC tables, dynamic routing, gateway redundancy (a host has one
+gateway per network card), TCP/UDP ports beyond the four services. Of
+sub-interfaces: a native VLAN on a router port, sub-interfaces on a switch (a
+switch has trunks), a cable attached to one (it is attached to the port),
+encapsulations other than a VLAN tag (QinQ), and the layer-3 switch with VLAN
+interfaces. Of ICMP: errors other than net unreachable, host unreachable and
+time exceeded (no redirects, no "packet too big"), the rate limits routers put
+on them, a time to live other than 64, and the answer of a router that is not
+on the way back (a traceroute is ICMP only: no UDP probes, no TCP). A real
+traceroute goes on printing `* * *` up to hop 30; ours prints it once and
+stops where the probe, or the reply of the destination, is dropped and no
+error comes back. A router whose time exceeded is lost on its way back gives a
+line of `* * *` too, but the list goes on. Of time: bandwidth (a link has a
+delay, not a speed: a large download takes as long as a ping), queues and
+congestion, jitter and loss; the times of the media and of the devices are
+typical values, not measured ones.
 
 Of NAT: port numbers (a forward is a service on an interface, and two flows
 never compete for a translation), a server reached from inside at its

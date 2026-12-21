@@ -118,7 +118,7 @@ VLAN   MEMBERS
   SW-Core port 1 is a trunk with native VLAN 10
 ```
 
-La trama dell'access point esce da SW-Uffici senza etichetta, come VLAN 20, e SW-Core la prende nella VLAN 10, dove il gateway del Wi-Fi non c'è. `show vlans` elenca, sotto le VLAN, ogni trunk con una VLAN nativa diversa da 1. Anche la finestra lo dice, sotto il campo: lo switch dall'altra parte del cavo deve usare la stessa VLAN nativa. Per rimettere a posto, dai ai due capi la stessa VLAN nativa, oppure lascia vuoto il campo su entrambi.
+La trama dell'access point esce da SW-Uffici senza etichetta, come VLAN 20, e SW-Core la prende nella VLAN 10, dove il gateway del Wi-Fi non c'è. Il terminale lo ha segnalato a ogni cambio di VLAN nativa qui sopra, nominando la porta all'altro capo e la VLAN in cui quella porta mette le trame senza etichetta. `show vlans` elenca, sotto le VLAN, ogni trunk con una VLAN nativa diversa da 1. Anche la finestra lo dice, sotto il campo: lo switch dall'altra parte del cavo deve usare la stessa VLAN nativa. Per rimettere a posto, dai ai due capi la stessa VLAN nativa, oppure lascia vuoto il campo su entrambi.
 
 ## Da una VLAN all'altra {#between-vlans}
 
@@ -196,7 +196,7 @@ pixelcake> interface 24 trunk all on SW-1
 port 24 on SW-1 is now a trunk carrying every VLAN
 ```
 
-Anche qui conta la VLAN nativa. Il router legge una trama senza etichetta come traffico della porta 1, mai di una sottointerfaccia. Se il trunk di SW-1 manda la VLAN 30 senza etichetta, le trame di Server-1 arrivano alla porta 1, il cui indirizzo non è il loro gateway:
+Anche qui conta la VLAN nativa. Il router legge una trama senza etichetta come traffico della porta 1, mai di una sottointerfaccia. Se il trunk di SW-1 manda la VLAN 30 senza etichetta, le trame di Server-1 arrivano alla porta 1, il cui indirizzo non è il loro gateway, e il terminale avvisa che la sottointerfaccia 1.30 non le riceve più:
 
 ```ncl continue
 pixelcake> interface 24 native 30 on SW-1

@@ -7,8 +7,9 @@ and connections, the project-wide network settings and the custom templates
 the project may use.
 
 There are two versions. A project is written as version 2 only when the
-drawing uses something a version 1 reader would get wrong (sub-interfaces, a
-native VLAN other than 1, a port forward with a `vlan`; see
+drawing uses something a version 1 reader would get wrong (sub-interfaces on a
+router or a firewall, a native VLAN other than 1 on the trunk of a switch or
+of another device that bridges, a port forward with a `vlan`; see
 [Versioning](#versioning)); every other project is written as version 1, so
 the applications that only know version 1 still open it. The application
 reads both.
@@ -180,8 +181,8 @@ Port:
 | `dhcpServer` | object | Optional (routers, firewalls). DHCP server for the network of this port: the pool it hands out, see below. |
 | `securityZone` | `trust`, `untrust`, `dmz` | Optional (firewalls). The zone the firewall policy and rules refer to. |
 | `ips` | boolean | Optional (firewalls). Kept as documentation. |
-| `subinterfaces` | array | Optional (routers, firewalls). A router on a stick: one logical interface for each VLAN that reaches this port tagged, see below. Written in version 2. On any other device the list is kept and ignored. |
-| `nativeVlan` | integer | Optional (switch trunks). The VLAN whose frames cross the cable untagged, from 1 to 4094. A trunk without it has VLAN 1 as native. Written in version 2 when it is not 1. |
+| `subinterfaces` | array | Optional (routers, firewalls). A router on a stick: one logical interface for each VLAN that reaches this port tagged, see below. Written in version 2. On any other device the list is kept and ignored, and does not make the file version 2. |
+| `nativeVlan` | integer | Optional (trunks of switches and of other devices that bridge). The VLAN whose frames cross the cable untagged, from 1 to 4094. A trunk without it has VLAN 1 as native. Written in version 2 when it is not 1 on the trunk of a device that bridges (see [Versioning](#versioning)); on any other port it is kept, and does not make the file version 2. |
 
 Sub-interface (an item of `subinterfaces`; its `vlan` is also its number: VLAN
 10 on port 1 is "port 1.10"):
@@ -468,12 +469,18 @@ greater than the one it implements. New optional fields do not change the
 version, unless a reader that ignores them would get the drawing wrong.
 
 Version 2 adds sub-interfaces, the native VLAN of a trunk and the `vlan` of a
-port forward. A file is written as version 2 when at least one port has a
-non-empty `subinterfaces` list, or a `nativeVlan` other than 1, or when a
-port forward has a `vlan`; otherwise it is written as version 1, and an
-empty list or a native VLAN of 1 does not count. The version says what the
-file needs, not what the application that saved it could write: a version 1
-reader opens every drawing that does not use the new fields, and a drawing
-that does use them is refused as "newer" instead of being read with its
-VLANs lost. Reading a file gives the version its drawing needs, so a project
-that stops using them is saved as version 1 again.
+port forward. A file is written as version 2 when a port of a device that
+routes has a non-empty `subinterfaces` list, when a trunk port of a device
+that bridges has a `nativeVlan` other than 1, or when a port forward has a
+`vlan`; otherwise it is written as version 1. A device routes when its `type`
+contains `router` or `firewall`. It bridges when it does not route and is a
+switch, an access point, a hub or a bridge (by its `type`, or its
+`templateId` for the last three), or has ports and is neither an Internet or
+Cloud symbol nor a load balancer. Case does not matter. An empty list or a
+native VLAN of 1 does not count, nor does a list or a native VLAN on any
+other device or port, which a YAML import may leave there: they are kept as
+they are. The version says what the file needs, not what the application that
+saved it could write: a version 1 reader opens every drawing that does not use
+the new fields, and a drawing that does use them is refused as "newer" instead
+of being read with its VLANs lost. Reading a file gives the version its
+drawing needs, so a project that stops using them is saved as version 1 again.

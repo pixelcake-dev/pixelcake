@@ -216,7 +216,7 @@ port 1 on SW-Office has no VLAN of its own now
 interface <n> native <vlan>|none [on] <switch>
 ```
 
-La VLAN nativa di un trunk: la VLAN le cui trame attraversano il cavo senza etichetta. È la VLAN 1 se la porta non ne indica un'altra; `none` la riporta a 1. Una porta access non ne ha, e rifiuta. I due capi di un cavo dovrebbero essere d'accordo: con VLAN native diverse le trame senza etichetta cambiano VLAN.
+La VLAN nativa di un trunk: la VLAN le cui trame attraversano il cavo senza etichetta. È la VLAN 1 se la porta non ne indica un'altra; `none` la riporta a 1. Una porta access non ne ha, e rifiuta. I due capi di un cavo dovrebbero essere d'accordo: con VLAN native diverse le trame senza etichetta cambiano VLAN. La risposta avvisa quando l'altro capo del cavo porta queste trame altrove: una porta di uno switch, o di un dispositivo che fa da switch, che applica le VLAN e mette le trame senza etichetta in un'altra VLAN, o una porta di un router o di un firewall con una sottointerfaccia per quella VLAN: la sottointerfaccia non le riceve più.
 
 ## Sottointerfacce {#subinterfaces}
 
