@@ -520,6 +520,46 @@ function published(
 /** A ping from the client to the server, at the address FW publishes it at */
 const pingPublished = (t: Topology) => planAndEvaluateFlow('ping', 'client', 'srv', t, { targetIp: '203.0.113.2' });
 
+/**
+ * published(), with a second way out of FW: port 3 (192.0.2.2, no NAT) leads
+ * to R-ISP2 (192.0.2.1 | 198.51.100.2), across Internet 2 unless told not to,
+ * and so back onto the client's network, where SW-C joins the client, R-ISP
+ * and R-ISP2. FW sends what goes to the client that way: requests come in by
+ * port 1, what answers them leaves by port 3.
+ */
+function twoWaysOut(options: { internet2?: boolean } = {}): Topology {
+  const { internet2 = true } = options;
+  const t = published({
+    fw: {
+      routes: [route('10.0.1.0/24', '10.0.0.2'), route('198.51.100.0/24', '192.0.2.1')],
+      ports: [port(1, { ip: '203.0.113.2', nat: true }), port(2, { ip: '10.0.0.1' }), port(3, { ip: '192.0.2.2' })],
+    },
+  });
+  const out = internet2
+    ? [link('fw', 'internet2', { sourcePort: 3 }), link('internet2', 'isp2', { targetPort: 1 })]
+    : [link('fw', 'isp2', { sourcePort: 3, targetPort: 1 })];
+  return topo(
+    [
+      ...t.devices,
+      ...(internet2 ? [device({ id: 'internet2', label: 'Internet 2', type: 'Cloud' })] : []),
+      device({
+        id: 'isp2',
+        label: 'R-ISP2',
+        type: 'Router',
+        ports: [port(1, { ip: '192.0.2.1' }), port(2, { ip: '198.51.100.2' })],
+      }),
+      switchWith('swc', [port(1), port(2), port(3)], { label: 'SW-C' }),
+    ],
+    [
+      ...t.connections.filter(connection => connection.id !== 'client--isp'),
+      link('client', 'swc', { sourceNic: 'nic-1', targetPort: 1 }),
+      link('isp', 'swc', { sourcePort: 1, targetPort: 2 }),
+      link('isp2', 'swc', { sourcePort: 2, targetPort: 3 }),
+      ...out,
+    ]
+  );
+}
+
 describe('NAT on the way of the error', () => {
   it('from a router behind a port forward, is translated by the device that forwards', () => {
     const t = cut(published(), 'rin--srv');
@@ -540,6 +580,31 @@ describe('NAT on the way of the error', () => {
       deviceId: 'rin',
       address: '203.0.113.2',
     });
+  });
+
+  it('from a router behind a port forward, is translated whatever way it leaves the device that forwards', () => {
+    // (the reply leaves FW by port 3, with the address the client sent to)
+    const intact = pingPublished(twoWaysOut());
+    expect(intact.verdict).toBe('success');
+    expect(ids(intact.legs[1].trace)).toEqual(['srv', 'rin', 'fw', 'internet2', 'isp2', 'swc', 'client']);
+    expect(intact.legs[1].trace.seenSourceIp).toBe('203.0.113.2');
+    for (const internet2 of [true, false]) {
+      const t = cut(twoWaysOut({ internet2 }), 'rin--srv');
+      const flow = pingPublished(t);
+      expect(flow.failureReason).toBe('request: link R-in–Server is down');
+      expect(flow.icmp).toMatchObject({ kind: 'net-unreachable', deviceId: 'rin', address: '10.0.0.2', leg: 0 });
+      const trip = flow.icmp?.trace;
+      expect(trip?.verdict).toBe('success');
+      expect(ids(trip)).toEqual(['rin', 'fw', ...(internet2 ? ['internet2'] : []), 'isp2', 'swc', 'client']);
+      expect(trip?.hops[1].note).toContain('NAT: source 10.0.0.2 → 203.0.113.2 (ICMP error about a translated flow)');
+      expect(trip?.seenSourceIp).toBe('203.0.113.2');
+      expect(senderView(flow, t)).toEqual({
+        kind: 'icmp',
+        icmp: 'net-unreachable',
+        deviceId: 'rin',
+        address: '203.0.113.2',
+      });
+    }
   });
 
   it('translates it back to the sender behind it', () => {
