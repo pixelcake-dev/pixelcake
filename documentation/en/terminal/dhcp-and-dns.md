@@ -95,6 +95,8 @@ An interface hands out a range of addresses to its network: a port of a router o
 
 `interface <id> dhcp pool …` is the same command with one word more. The two options `gateway` and `dns` may be written in either order. The answer gives the number of addresses in the range, what is handed out, who has a lease from it now, and a warning when another pool answers the same network: the first in the drawing that has an address left serves ([who answers whom](../services/dhcp.md#servers)). `pool none` says who is left without an address.
 
+While an interface has a pool, `interface <id> ip` refuses an address the pool would no longer fit, and `ip none` is refused too: change the pool first, or take it away with `pool none`.
+
 ```ncl sample=company
 pixelcake> show dhcp Router-Core
 DHCP of Router-Core

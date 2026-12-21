@@ -20,6 +20,7 @@ import { useNetworkStore } from '@/store/networkStore';
 import { usePresentationStore } from '@/store/presentationStore';
 import { createSampleTopology } from '@/utils/sampleTopology';
 import { resolveDhcp } from '@/engine';
+import { firstPoolProblem } from '@/utils/dhcpLabels';
 import type { NetworkDevice } from '@/types';
 
 
@@ -180,6 +181,39 @@ describe('interface … pool', () => {
       'port 2 on Router-1 no longer hands out addresses',
     ]);
     expect(leases()).toEqual(['Mail-01 192.168.20.50']);
+  });
+
+  it('keeps the address of an interface its pool is in, and says how to go on', () => {
+    run(OFFICE_POOL);
+    const hint = '  change the pool first, or take it away: interface 1 pool none on Router-1';
+    expect(output('interface 1 ip 192.168.50.1/24 on Router-1')).toEqual([
+      '192.168.10.100 is outside 192.168.50.0/24, the network of port 1 on Router-1',
+      hint,
+    ]);
+    expect(output('interface 1 ip none on Router-1')).toEqual([
+      'port 1 on Router-1 has no address: a pool hands out the network of its interface',
+      hint,
+    ]);
+    expect(device('Router-1').ports?.[0]).toMatchObject({ ip: '192.168.10.1', subnet: '255.255.255.0' });
+    expect(firstPoolProblem(device('Router-1'))).toBeUndefined();
+    // an address the pool still fits is taken; with no pool, any
+    expect(output('interface 1 ip 192.168.10.250/24 on Router-1')).toEqual([
+      'port 1 on Router-1: 192.168.10.250 / 255.255.255.0',
+    ]);
+    run('interface 1 pool none on Router-1');
+    expect(output('interface 1 ip 192.168.50.1/24 on Router-1')).toEqual(['port 1 on Router-1: 192.168.50.1 / 255.255.255.0']);
+
+    // the card of a server, the same
+    run('interface eth0 pool 192.168.20.50 to 192.168.20.59 on Web-01');
+    expect(output('interface eth0 ip 192.168.60.10/24 on Web-01')).toEqual([
+      '192.168.20.50 is outside 192.168.60.0/24, the network of eth0 on Web-01',
+      '  change the pool first, or take it away: interface eth0 pool none on Web-01',
+    ]);
+    expect(output('interface eth0 ip none on Web-01')[0]).toBe(
+      'eth0 on Web-01 has no address: a pool hands out the network of its interface'
+    );
+    expect(card('Web-01').ip).not.toBe('');
+    expect(firstPoolProblem(device('Web-01'))).toBeUndefined();
   });
 
   it('"pool none" names nobody when nobody had an address from it', () => {
@@ -569,8 +603,12 @@ describe('show dhcp', () => {
     );
     expect(output('show dhcp PC-1').join('\n')).not.toContain('warning');
 
-    // the address of the port changes under the pool: the pool no longer fits
-    run('interface 2 ip 172.16.0.1/24 on Router-1');
+    // the address of the port changed under the pool, the pool no longer fits (a
+    // file made elsewhere: the terminal and the window refuse to make one)
+    const router = device('Router-1');
+    useNetworkStore.getState().updateDevice(router.id, {
+      ports: router.ports!.map(p => (p.id === 2 ? { ...p, ip: '172.16.0.1', subnet: '255.255.255.0' } : p)),
+    });
     expect(output('show dhcp Router-1')).toContain(
       '  Router-1 port 2        192.168.20.100 – 192.168.20.110  ✗ 192.168.20.100 is outside 172.16.0.0/24, the network of port 2 on Router-1'
     );

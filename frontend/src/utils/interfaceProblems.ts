@@ -198,6 +198,34 @@ export function subinterfaceProblems(
   return problems;
 }
 
+/**
+ * Whether the network of port `portId`, as it is in `ports`, is, or overlaps,
+ * that of a sub-interface of the device (of any port, its own included): the
+ * sentence that says so, as `subinterfaceProblems` says it from the side of
+ * the sub-interface; undefined when it does not. Two plain ports on one
+ * network are not looked at, as the window does not look at them.
+ */
+export function portOverlapsSubinterface(
+  deviceType: string,
+  ports: Port[],
+  portId: number,
+  words: Dictionary = getT()
+): string | undefined {
+  if (!portsCarryAddress(deviceType)) return undefined;
+  const port = ports.find((candidate) => candidate.id === portId);
+  const network = port ? keptNetwork(port.ip, port.subnet) : undefined;
+  if (!network) return undefined;
+  for (const candidate of ports) {
+    for (const sub of candidate.subinterfaces ?? []) {
+      const other = keptNetwork(sub.ip, sub.subnet);
+      if (!other || !networksOverlap(network, other)) continue;
+      const peer = `${words.common.interfaces.portInSentence(candidate.id)}.${sub.vlan} (${formatNetwork(other)})`;
+      return words.interfaces.problems.networkOverlaps(formatNetwork(network), peer);
+    }
+  }
+  return undefined;
+}
+
 
 /**
  * A port as the device keeps it: names and notes trimmed (none when left

@@ -10,6 +10,8 @@ import { useNetworkStore } from '@/store/networkStore';
 import { usePresentationStore } from '@/store/presentationStore';
 import { setLanguage } from '@/i18n';
 import { parseProjectFile } from '@/utils/projectFile';
+import { firstInterfaceProblem } from '@/utils/interfaceProblems';
+import { firstPoolProblem } from '@/utils/dhcpLabels';
 import fixture from '../../../documentation/fixtures/building-router-on-a-stick.pixelcake.json?raw';
 
 vi.mock('sonner', () => ({
@@ -142,6 +144,21 @@ describe('interface <port>.<vlan> …', () => {
     expect(say('interface 1.10 up on R-1')).toEqual(['port 1.10 on R-1 is already up, but port 1 is down']);
   });
 
+  it('keeps its state as the window keeps it: down is written, up is not', () => {
+    const sub = (vlan: number) => subs('R-1')!.find((s) => s.vlan === vlan);
+    say('interface 1.10 down on R-1');
+    expect(sub(10)!.enabled).toBe(false);
+    say('interface 1.10 up on R-1');
+    expect(sub(10)).not.toHaveProperty('enabled');
+    // made by its first setting, or by add interface
+    say('interface 1.40 up on R-1');
+    expect(sub(40)).toEqual({ vlan: 40 });
+    say('interface 1.50 down on R-1');
+    expect(sub(50)).toEqual({ vlan: 50, enabled: false });
+    say('add interface 1.60 on R-1');
+    expect(sub(60)).toEqual({ vlan: 60 });
+  });
+
   it('takes a NAT, and a DHCP pool, from its own network', () => {
     expect(say('interface 1.20 nat on R-1')).toEqual([
       'port 1.20 on R-1 now does NAT: what leaves by it takes the address 192.168.20.1',
@@ -199,6 +216,29 @@ describe('interface <port>.<vlan> …', () => {
     expect(subs('R-1')!.find((s) => s.vlan === 30)!.ip).toBeUndefined();
   });
 
+  it('keeps the address its DHCP pool is in, and says how to go on', () => {
+    const hint = '  change the pool first, or take it away: interface 1.10 pool none on R-1';
+    expect(say('interface 1.10 ip 192.168.50.1/24 on R-1')).toEqual([
+      '192.168.10.100 is outside 192.168.50.0/24, the network of port 1.10 on R-1',
+      hint,
+    ]);
+    // a narrower network the pool no longer fits
+    expect(say('interface 1.10 ip 192.168.10.1/25 on R-1')).toEqual([
+      '192.168.10.199 is outside 192.168.10.0/25, the network of port 1.10 on R-1',
+      hint,
+    ]);
+    expect(say('interface 1.10 ip none on R-1')).toEqual([
+      'port 1.10 on R-1 has no address: a pool hands out the network of its interface',
+      hint,
+    ]);
+    expect(subs('R-1')!.find((s) => s.vlan === 10)).toMatchObject({ ip: '192.168.10.1', subnet: '255.255.255.0' });
+    expect(firstPoolProblem(device('R-1'))).toBeUndefined();
+    // an address the pool still fits is taken; with no pool, any
+    expect(say('interface 1.10 ip 192.168.10.2/24 on R-1')).toEqual(['port 1.10 on R-1: 192.168.10.2 / 255.255.255.0']);
+    say('interface 1.10 pool none on R-1');
+    expect(say('interface 1.10 ip 192.168.50.1/24 on R-1')).toEqual(['port 1.10 on R-1: 192.168.50.1 / 255.255.255.0']);
+  });
+
   it('refuses what a sub-interface has not', () => {
     expect(say('interface 1.10 gateway 1.2.3.4 on R-1')[0]).toBe('port 1.10 on R-1 is a sub-interface: it has no gateway of its own');
     expect(say('interface 1.10 dns 1.2.3.4 on R-1')[0]).toContain('a DNS server is named on a network card');
@@ -227,6 +267,34 @@ describe('interface <port>.<vlan> …', () => {
   it('works inside use <device>', () => {
     say('use R-1');
     expect(say('interface 1.10 down', 'R-1')).toEqual(['port 1.10 on R-1 is now down']);
+  });
+});
+
+describe('the address of a port, next to the sub-interfaces of the router', () => {
+  const overlap = (network: string, peer: string) =>
+    `${network} overlaps ${peer}: two interfaces of one device cannot share a network`;
+
+  it('refuses a port on the network of a sub-interface, in English whatever the language', () => {
+    setLanguage('it');
+    expect(say('interface 2 ip 192.168.10.9/24 on R-1')).toEqual([
+      overlap('192.168.10.0/24', 'port 1.10 (192.168.10.0/24)'),
+    ]);
+    // its own sub-interfaces too
+    expect(say('interface 1 ip 192.168.20.9/24 on R-1')).toEqual([
+      overlap('192.168.20.0/24', 'port 1.20 (192.168.20.0/24)'),
+    ]);
+    // a wider network that holds one
+    expect(say('interface 3 ip 192.168.0.1/16 on R-1')).toEqual([
+      overlap('192.168.0.0/16', 'port 1.10 (192.168.10.0/24)'),
+    ]);
+    const ports = device('R-1').ports!;
+    expect(ports.map((p) => p.ip)).toEqual(['192.168.1.1', '203.0.113.2', undefined, undefined]);
+    expect(firstInterfaceProblem('Router', ports, [])).toBeUndefined();
+  });
+
+  it('accepts a port on the network of another port, as the window does', () => {
+    expect(say('interface 3 ip 192.168.1.5/24 on R-1')).toEqual(['port 3 on R-1: 192.168.1.5 / 255.255.255.0']);
+    expect(firstInterfaceProblem('Router', device('R-1').ports!, [])).toBeUndefined();
   });
 });
 
@@ -281,6 +349,19 @@ describe('add forward from a sub-interface', () => {
       'R-1 has no interface 1.50',
       '  make it first: add interface 1.50 on R-1',
     ]);
+  });
+
+  it('suggests no sub-interface that could not be made', () => {
+    expect(say('add forward web from interface 9.30 to Server-1 on R-1')).toEqual([
+      'R-1 has no port 9 (it has: ports 1-4): a sub-interface is a VLAN on a port',
+    ]);
+    expect(say('add forward web from interface 1.0 to Server-1 on R-1')).toEqual([
+      'VLAN id must be a number from 1 to 4094, got "0"',
+    ]);
+    expect(say('add forward web from interface 1.4095 to Server-1 on R-1')).toEqual([
+      'VLAN id must be a number from 1 to 4094, got "4095"',
+    ]);
+    expect(device('R-1').portForwards ?? []).toEqual([]);
   });
 
   it('keeps a plain port forward as it was', () => {

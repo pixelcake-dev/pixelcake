@@ -25,6 +25,7 @@ command       ::= diagnostic | inspection | configuration | session
 
 diagnostic    ::= "ping" target ["from" device]
                 | "trace" target ["from" device] ["as" service]
+                | ("traceroute" | "tracert") target ["from" device]
                 | ("browse" | "mail" | "download") target ["from" device]
                 | "resolve" name ["from" device]
 service       ::= "ping" | "web" | "email" | "dns"
@@ -35,8 +36,8 @@ show-target   ::= "devices" | "interfaces" | "ports" | "vlans"
                 | "routes" | "rules" | "nat" | "dhcp" | "dns" | "failures"
                 | "spanning-tree" | "stp" | "spanning" "tree"
 
-configuration ::= set-cmd | vlan-cmd | link-cmd | iface-cmd | route-cmd | rule-cmd
-                | forward-cmd | record-cmd | failure-cmd | stp-cmd
+configuration ::= set-cmd | vlan-cmd | link-cmd | iface-cmd | subif-cmd | route-cmd
+                | rule-cmd | forward-cmd | record-cmd | failure-cmd | stp-cmd
 set-cmd       ::= "set" ("ip" | "gateway" | "subnet" | "name")
                         ["of"] device ["to"] value
 vlan-cmd      ::= "add" "vlan" number ["to"] device
@@ -55,19 +56,26 @@ stp-cmd       ::= ("spanning-tree" | "stp" | "spanning" "tree")
                                                        (* switches; priority: 0 to 61440, steps of 4096 *)
 
 iface-cmd     ::= "interface" iface-id iface-setting [["on"] device]
-iface-id      ::= number | nic-name                    (* port 3, eth0 *)
+iface-id      ::= number | number "." vlan | nic-name  (* port 3, eth0, sub-interface 1.10 *)
 iface-setting ::= "up" | "down"
                 | "ip" (ipv4 ["/" prefix] | "none")
                 | "gateway" (ipv4 | "none")            (* network cards *)
                 | "access" vlan                        (* switch ports *)
                 | "trunk" (vlan {"," vlan} | "all")    (* switch ports *)
                 | "default"                            (* switch ports: no VLAN of its own *)
+                | "native" (vlan | "none")             (* switch trunks: the VLAN that crosses untagged *)
                 | "zone" ("trust" | "untrust" | "dmz" | "none")   (* firewall ports *)
                 | "nat" ["on" | "off" | "none"]           (* router/firewall ports *)
                 | "dhcp" ["on" | "off" | "none"]          (* network cards *)
                 | ["dhcp"] "pool" (ipv4 ["to"] ipv4 ["gateway" ipv4] ["dns" ipv4] | "none")
                                                           (* router/firewall ports, server cards *)
                 | "dns" (ipv4 | "none")                   (* network cards *)
+
+subif-cmd     ::= "add" "interface" number "." vlan [["on"] device]
+                | "remove" "interface" number "." vlan [("from" | "on") device]
+                                                          (* routers and firewalls; the settings
+                                                             up|down, ip, zone, nat and pool also
+                                                             make one: interface 1.10 ip … *)
 
 route-cmd     ::= "add" ["backup"] "route" network "via" next-hop [["on"] device]
                 | "remove" "route" network ["via" next-hop] [("from" | "on") device]
@@ -79,7 +87,7 @@ rule-cmd      ::= "add" "rule" [position] ("allow" | "deny") [service | "any"]
                 | "remove" "rule" position [("from" | "on") device]
 endpoint      ::= "any" | "trust" | "untrust" | "dmz" | ipv4 | network | device
 
-forward-cmd   ::= "add" "forward" [service | "any"] "from" ["interface"] number
+forward-cmd   ::= "add" "forward" [service | "any"] "from" ["interface"] (number | number "." vlan)
                         "to" (ipv4 | device) ["on" device]
                 | "remove" "forward" position [("from" | "on") device]
 
