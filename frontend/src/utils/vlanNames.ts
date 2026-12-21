@@ -10,7 +10,7 @@
  */
 
 import type { NetworkConnection, NetworkDevice, ProjectVlan } from '@/types';
-import { isL3Capable, isSwitchLike, isVlanAware, portVlanMode } from '@/engine';
+import { DEFAULT_VLAN, isL3Capable, isSwitchLike, isVlanAware, portVlanMode } from '@/engine';
 import { getT } from '@/i18n';
 
 /** How long the name of a VLAN can be (what most switches allow) */
@@ -151,7 +151,11 @@ export function vlansInUse(devices: NetworkDevice[], connections: NetworkConnect
       else add(port.vlan);
       // (sub-interfaces count only where the engine reads them: a router or a firewall)
       if (isL3Capable(device)) port.subinterfaces?.forEach((sub) => add(sub.vlan));
-      else if (port.nativeVlan !== 1) add(port.nativeVlan);
+      else {
+        // (a native VLAN counts only on a trunk, the one port where the engine reads it)
+        const own = portVlanMode(port);
+        if (own.kind === 'trunk' && own.native !== DEFAULT_VLAN) add(own.native);
+      }
       if (!applies) continue;
       const mode = portVlanMode(port);
       if (mode.kind === 'access') add(mode.vlan);

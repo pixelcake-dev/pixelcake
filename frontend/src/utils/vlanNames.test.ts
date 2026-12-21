@@ -158,6 +158,13 @@ describe('the VLANs a drawing uses', () => {
     expect(vlansInUse([trunk()], [])).toEqual([10]);
   });
 
+  it('a native VLAN left on a port that is not a trunk is not in use: the engine reads it only on trunks', () => {
+    const access = switchWith('sw', [port(1, { nativeVlan: 99 }), port(2)]);
+    expect(vlansInUse([access], [])).toEqual([]);
+    const typed = switchWith('sw', [port(1, { portType: 'access', vlan: 10, nativeVlan: 99 }), port(2)]);
+    expect(vlansInUse([typed], [])).toEqual([1, 10]);
+  });
+
   it('what is not a VLAN number is not counted', () => {
     const odd = switchWith('sw', [port(1, { vlan: 5000 }), port(2, { vlan: [0, 20] })], { vlan: [-3] });
     expect(vlansInUse([odd], [])).toEqual([20]);
