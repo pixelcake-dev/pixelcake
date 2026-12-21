@@ -102,12 +102,19 @@ export function portAddressText(port: Port): string {
   return prefix === undefined ? ip : `${ip}/${prefix}`;
 }
 
+/** The sub-interfaces of a port in a few words (`3 sub-interfaces`); '' when it has none */
+export function portSubinterfacesText(port: Port): string {
+  const count = port.subinterfaces?.length ?? 0;
+  return count === 0 ? '' : getT().interfaces.overview.subinterfaces(count);
+}
+
 /** True for a port of a router or firewall worth a line on the first screen: it has an address, a cable or a service */
 export function isPortInUse(port: Port, linkedPorts: ReadonlyMap<number, string>): boolean {
   return (
     portAddressText(port) !== '' ||
     linkedPorts.has(port.id) ||
     port.nat === true ||
-    port.dhcpServer !== undefined
+    port.dhcpServer !== undefined ||
+    (port.subinterfaces?.length ?? 0) > 0
   );
 }

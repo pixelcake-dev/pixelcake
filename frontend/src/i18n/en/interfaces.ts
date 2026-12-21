@@ -127,6 +127,8 @@ export const interfaces: Dictionary['interfaces'] = {
       if (portCount === 2) return `Neither of the 2 ports has an address or a cable: ${notAttached}`;
       return `None of the ${amount(portCount)} ports has an address or a cable: ${notAttached}`;
     },
+    /** The sub-interfaces of a router or firewall port, in a few words: `3 sub-interfaces` */
+    subinterfaces: (count: number) => (count === 1 ? '1 sub-interface' : `${amount(count)} sub-interfaces`),
     columns: {
       port: 'Port',
       address: 'Address',

@@ -123,6 +123,8 @@ export const interfaces = {
       if (portCount === 1) return `La porta non ha né un indirizzo né un cavo: ${notAttached}`;
       return `Nessuna delle ${amount(portCount)} porte ha un indirizzo o un cavo: ${notAttached}`;
     },
+    /** The sub-interfaces of a router or firewall port, in a few words: `3 sottointerfacce` */
+    subinterfaces: (count: number) => (count === 1 ? '1 sottointerfaccia' : `${amount(count)} sottointerfacce`),
     columns: {
       port: 'Porta',
       address: 'Indirizzo',

@@ -10,7 +10,7 @@
  */
 
 import type { NetworkConnection, NetworkDevice, ProjectVlan } from '@/types';
-import { isSwitchLike, isVlanAware, portVlanMode } from '@/engine';
+import { isL3Capable, isSwitchLike, isVlanAware, portVlanMode } from '@/engine';
 import { getT } from '@/i18n';
 
 /** How long the name of a VLAN can be (what most switches allow) */
@@ -134,7 +134,8 @@ export function namedVlans(rows: readonly VlanRow[]): ProjectVlan[] {
 
 /**
  * The VLANs a drawing uses, lowest first: those written on a device, on a
- * port or on a cable, and VLAN 1 when a switch that applies VLANs has ports
+ * port, on a sub-interface of a router or firewall port, as the native VLAN
+ * of a switch trunk, or on a cable, and VLAN 1 when a switch that applies VLANs has ports
  * nobody touched (they are in it: see the engine, ./vlan).
  */
 export function vlansInUse(devices: NetworkDevice[], connections: NetworkConnection[]): number[] {
@@ -148,6 +149,9 @@ export function vlansInUse(devices: NetworkDevice[], connections: NetworkConnect
     for (const port of device.ports ?? []) {
       if (Array.isArray(port.vlan)) port.vlan.forEach(add);
       else add(port.vlan);
+      // (sub-interfaces count only where the engine reads them: a router or a firewall)
+      if (isL3Capable(device)) port.subinterfaces?.forEach((sub) => add(sub.vlan));
+      else if (port.nativeVlan !== 1) add(port.nativeVlan);
       if (!applies) continue;
       const mode = portVlanMode(port);
       if (mode.kind === 'access') add(mode.vlan);
