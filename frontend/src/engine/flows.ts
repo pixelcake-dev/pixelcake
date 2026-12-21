@@ -270,7 +270,9 @@ function flowError(failureReason: string): FlowResult {
  * A device behind NAT is not reached from outside at its own address: the
  * Internet does not carry it. Who is outside aims at the device's own public
  * address, when it has one (a firewall named by the address it has inside),
- * else at the address a port forward publishes it at. The note says which.
+ * else at the address a port forward publishes it at: one by a device that
+ * meets it over its address (two sites may use the same private addresses:
+ * see addressesMeet), never one of another site. The note says which.
  *
  * An address given in `options.targetIp` is the address aimed at, and nothing
  * is tried in its place (a reply always has one: where its request came from).
@@ -297,7 +299,12 @@ export function traceToDevice(
       note: `${name} is reached from outside at ${own}, its public address`,
     };
   }
-  const [published] = publications(topo, trace.unroutable.address, options.service ?? 'ping');
+  // (two sites may use the same private address: only a publication by a
+  // device that meets the target over it leads to the target)
+  const address = trace.unroutable.address;
+  const found = publications(topo, address, options.service ?? 'ping');
+  const meet = found.length > 0 ? addressesMeet(topo) : undefined;
+  const published = found.find(publication => meet?.(publication.device.id, toId, address));
   if (published) {
     return {
       trace: traceRoute(fromId, toId, topo, { ...options, targetIp: published.address }),

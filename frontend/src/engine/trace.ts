@@ -650,12 +650,12 @@ function follow(sourceId: string, targetId: string, drawing: Topology, options: 
     // it is refused with on the way in, whoever sent it, the symbol itself
     // included
     if (isPublicInternet(current)) {
-      const refused = privateDestination(topo, current, {
-        sourceIp,
-        destinationIp: targetIp,
-        service,
-        returnTraffic: isReply,
-      });
+      const refused = privateDestination(
+        topo,
+        current,
+        { sourceIp, destinationIp: targetIp, service, returnTraffic: isReply },
+        addressee
+      );
       if (refused) return blocked(current, refused.reason, arrivalLink, refused.unroutable);
     }
 

@@ -765,6 +765,53 @@ describe('port forward: coming in', () => {
     expect(exchange.legs[0].trace.hops.at(-1)?.label).toBe('Srv-B');
     expect(exchange.notes[0]).toBe('198.51.100.2 is R-B, which forwards web to Srv-B (port forward 1)');
   });
+
+  /**
+   * The same two sites, both publishing their server (web, then anything),
+   * R-A at 198.51.100.1 and drawn first: nothing is in conflict, as the
+   * sites meet only through the Internet
+   */
+  const bothPublish = (): Topology => {
+    const router = (id: string, wan: string) =>
+      device({
+        id,
+        label: id.toUpperCase(),
+        type: 'Router',
+        ports: [port(1, { ip: '192.168.1.1', subnet: MASK }), port(2, { ip: wan, subnet: MASK, nat: true })],
+        portForwards: [forward('web', 2, '192.168.1.10'), forward('any', 2, '192.168.1.10')],
+      });
+    const t = twoSites();
+    return topo(
+      t.devices.map(d =>
+        d.id === 'r-a' ? router('r-a', '198.51.100.1') : d.id === 'r-b' ? router('r-b', '198.51.100.2') : d
+      ),
+      t.connections
+    );
+  };
+
+  it('to a server whose inside address the other site publishes too goes to the site of the server', () => {
+    const t = bothPublish();
+    for (const flow of ['web', 'download', 'ping'] as const) {
+      const exchange = planAndEvaluateFlow(flow, 'ext', 'srv-b', t);
+      expect(exchange.verdict).toBe('success');
+      expect(exchange.legs[0].trace.hops.map(hop => hop.label)).toEqual(['Ext', 'Internet', 'R-B', 'Srv-B']);
+    }
+    expect(planAndEvaluateFlow('web', 'ext', 'srv-b', t).notes[0]).toBe(
+      'HTTP request: Srv-B is behind NAT: reached at 198.51.100.2, where R-B publishes it (port forward 1)'
+    );
+    // the Internet names the publication of the server asked for
+    expect(traceRoute('ext', 'srv-b', t, { service: 'web' }).failureReason).toBe(
+      'Internet does not carry private addresses: 192.168.1.10 is reached from outside at 198.51.100.2, ' +
+        'where R-B publishes it (port forward 1)'
+    );
+    // the server of the site drawn first is still reached at its own
+    expect(planAndEvaluateFlow('web', 'ext', 'srv-a', t).legs[0].trace.hops.map(hop => hop.label)).toEqual([
+      'Ext',
+      'Internet',
+      'R-A',
+      'Srv-A',
+    ]);
+  });
 });
 
 describe('port forward and the firewall of the same device', () => {

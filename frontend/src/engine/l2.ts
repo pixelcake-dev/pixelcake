@@ -49,6 +49,7 @@ import type { DeviceInterface } from './interfaces';
 import { buildAdjacency, connectionsOf, devicesById, forwardingRole, isInternetLike, isPublicInternet } from './topology';
 import { memoSlot, rememberedFor } from './memo';
 import { hasInterfaceAddresses, ownedAddresses } from './addressing';
+import { addressesMeet } from './conflicts';
 import { evaluateFirewall } from './firewall';
 import type { Packet } from './firewall';
 import { isDeviceDown, isLinkCut, linkDownReason } from './failures';
@@ -658,15 +659,22 @@ export interface InternetRefusal {
  * Why the Internet does not carry a packet to its destination: it is a
  * private address, said with the way in when there is one. Undefined when
  * the destination is public. The same on the way into the symbol and on the
- * way out of it (see ./trace), whoever sent the packet.
+ * way out of it (see ./trace), whoever sent the packet. With the device the
+ * packet is for, the way in is one published by a device that meets it over
+ * the address (two sites may use the same private addresses: see
+ * addressesMeet), never one of another site.
  */
 export function privateDestination(
   topo: Topology,
   internet: NetworkDevice,
-  packet: Packet
+  packet: Packet,
+  target?: NetworkDevice
 ): InternetRefusal | undefined {
-  if (!isPrivateAddress(packet.destinationIp)) return undefined;
-  const [published] = publications(topo, packet.destinationIp, packet.service);
+  const ip = packet.destinationIp;
+  if (!isPrivateAddress(ip)) return undefined;
+  const found = publications(topo, ip, packet.service);
+  const meet = target && found.length > 0 ? addressesMeet(topo) : undefined;
+  const published = meet && target ? found.find(publication => meet(publication.device.id, target.id, ip)) : found[0];
   const way = published
     ? `is reached from outside at ${published.address}, where ${published.device.label} ` +
       `publishes it (port forward ${published.number})`
@@ -688,7 +696,7 @@ function privateAddressProblem(
   const { topo, from, egress, packet } = request;
   const lead = `${internet.label} does not carry private addresses`;
 
-  const toPrivate = privateDestination(topo, internet, packet);
+  const toPrivate = privateDestination(topo, internet, packet, request.target);
   if (toPrivate) return toPrivate;
   if (isPrivateAddress(packet.sourceIp)) {
     // The device that sends it out is the one that should have translated it
