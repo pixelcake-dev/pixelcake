@@ -772,6 +772,7 @@ const InspectorModal = () => {
             </div>
             <PortGrid
               ports={ports}
+              deviceType={inspectorDevice.type}
               selectedPortId={selectedPortId}
               onPortSelect={setSelectedPortId}
               linkedPorts={linkedPorts}

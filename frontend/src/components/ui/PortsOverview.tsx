@@ -112,7 +112,7 @@ export const RoutedPortsOverview: React.FC<RoutedPortsOverviewProps> = ({
                   <td className="pr-3 py-0.5">{linkedPorts.get(port.id) ?? '—'}</td>
                   <td className="py-0.5">{does.join(' · ') || '—'}</td>
                 </tr>
-                {/* A sub-interface: under its port, on the cable of its port */}
+                {/* A sub-interface: under its port, on the cable of its port (when the port has one) */}
                 {(port.subinterfaces ?? []).map((sub) => {
                   const subDoes = [
                     ...(sub.nat ? ['NAT'] : []),
@@ -136,7 +136,7 @@ export const RoutedPortsOverview: React.FC<RoutedPortsOverviewProps> = ({
                           {sub.securityZone ? ZONE_NAMES[sub.securityZone] : '—'}
                         </td>
                       )}
-                      <td className="pr-3 py-0.5">{say.viaPort(port.id)}</td>
+                      <td className="pr-3 py-0.5">{linkedPorts.has(port.id) ? say.viaPort(port.id) : '—'}</td>
                       <td className="py-0.5">{subDoes.join(' · ') || '—'}</td>
                     </tr>
                   );

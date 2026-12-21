@@ -112,7 +112,10 @@ export const interfaces = {
     add: 'Aggiungi una sottointerfaccia',
     /** What a sub-interface is called: `Porta 1.10` */
     heading: (id: number, vlan: string) => (vlan ? `Porta ${id}.${vlan}` : `Porta ${id}, nuova sottointerfaccia`),
-    remove: (name: string) => `Rimuovi ${name}`,
+    /** The bin of a sub-interface: what it says under the pointer, and read out with the name */
+    remove: 'Elimina la sottointerfaccia',
+    removeNamed: (id: number, vlan: string) =>
+      vlan ? `Elimina la sottointerfaccia ${id}.${vlan}` : `Elimina la nuova sottointerfaccia della porta ${id}`,
     vlan: 'Numero VLAN',
     vlanHint: 'Un numero da 1 a 4094, lo stesso del trunk dello switch.',
     enabled: 'Sottointerfaccia attiva',
@@ -242,10 +245,16 @@ export const interfaces = {
     addressOrNoMask: 'Inserisci un indirizzo IP oppure svuota la subnet mask',
     notVlan: (value: string | number) => `${value} non è una VLAN: il numero va da 1 a 4094`,
     accessPortOneVlan: 'Una porta di accesso sta in una sola VLAN: per più VLAN serve un trunk',
+    nativeVlanOne: 'La VLAN nativa è una sola: scrivi un numero da 1 a 4094',
     subVlanRepeated: (vlan: number) => `La VLAN ${vlan} ha già una sottointerfaccia su questa porta`,
+    /** A sub-interface whose VLAN field is empty, or holds no number */
+    subVlanMissing: 'Manca il numero della VLAN: scrivi un numero da 1 a 4094',
     networkOverlaps: (network: string, peer: string) =>
       `${network} si sovrappone a ${peer}: due interfacce dello stesso dispositivo non possono stare nella stessa rete`,
     ofSubinterface: (id: number, vlan: number, problem: string) => `Porta ${id}.${vlan}: ${problem}`,
+    /** A sub-interface without a good VLAN, named by its place among those of the port */
+    ofUnnumberedSubinterface: (id: number, n: number, problem: string) =>
+      `Porta ${id}, sottointerfaccia ${n}: ${problem}`,
     cardNeedsName: 'La scheda deve avere un nome, per esempio eth0',
     /** The notice that refuses to save the device: which port or card, then what is wrong with it */
     ofPort: (id: number, problem: string) => `Porta ${id}: ${problem}`,

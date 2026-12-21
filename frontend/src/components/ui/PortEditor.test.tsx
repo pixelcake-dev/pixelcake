@@ -391,6 +391,7 @@ describe('PortGrid — link markers', () => {
     render(
       <PortGrid
         ports={ports}
+        deviceType="Switch"
         selectedPortId={null}
         onPortSelect={() => {}}
         linkedPorts={new Map([[2, 'SW-Servers (porta 8)']])}
@@ -404,7 +405,9 @@ describe('PortGrid — link markers', () => {
   });
 
   it('renders without markers when no link info is given', () => {
-    render(<PortGrid ports={[{ id: 1, enabled: true }]} selectedPortId={null} onPortSelect={() => {}} />);
+    render(
+      <PortGrid ports={[{ id: 1, enabled: true }]} deviceType="Switch" selectedPortId={null} onPortSelect={() => {}} />
+    );
     expect(screen.queryByTestId('port-link-marker-1')).not.toBeInTheDocument();
   });
 });

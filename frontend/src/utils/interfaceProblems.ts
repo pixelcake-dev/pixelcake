@@ -168,8 +168,11 @@ export function subinterfaceProblems(
   const sub = port.subinterfaces?.[index];
   const problems: SubinterfaceProblems = {};
   if (!sub) return problems;
-  if (!isVlanNumber(sub.vlan)) {
-    problems.vlan = t.interfaces.problems.notVlan(Number.isNaN(sub.vlan) ? '' : String(sub.vlan));
+  if (Number.isNaN(sub.vlan)) {
+    // (the field was left empty, or holds no number: what was typed is the window's to say)
+    problems.vlan = t.interfaces.problems.subVlanMissing;
+  } else if (!isVlanNumber(sub.vlan)) {
+    problems.vlan = t.interfaces.problems.notVlan(sub.vlan);
   } else if (port.subinterfaces?.some((other, position) => position !== index && other.vlan === sub.vlan)) {
     problems.vlan = t.interfaces.problems.subVlanRepeated(sub.vlan);
   }
@@ -304,7 +307,10 @@ export function firstInterfaceProblem(
         const problem = vlan ?? address ?? overlap;
         if (!problem) continue;
         const sub = port.subinterfaces![index];
-        return isVlanNumber(sub.vlan) ? say.ofSubinterface(port.id, sub.vlan, problem) : say.ofPort(port.id, problem);
+        // (one without a good VLAN has no name yet: it is named by its place on the port)
+        return isVlanNumber(sub.vlan)
+          ? say.ofSubinterface(port.id, sub.vlan, problem)
+          : say.ofUnnumberedSubinterface(port.id, index + 1, problem);
       }
     }
   }
@@ -354,6 +360,19 @@ export function readVlanText(
     return { vlan: numbers[0] };
   }
   return { vlan: numbers };
+}
+
+/**
+ * What is typed in the native VLAN field of a trunk, read: one number, as on
+ * an access port, but a list is refused in the words of a trunk (it has one
+ * native VLAN), not in those of an access port.
+ */
+export function readNativeVlanText(text: string): { vlan: number | undefined; error?: string } {
+  const reading = readVlanText('trunk', text);
+  if (reading.error) return { vlan: undefined, error: reading.error };
+  const vlans = Array.isArray(reading.vlan) ? reading.vlan : [];
+  if (vlans.length > 1) return { vlan: undefined, error: getT().interfaces.problems.nativeVlanOne };
+  return { vlan: vlans[0] };
 }
 
 /** What the VLAN field shows for the VLAN a port has */

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { CheckField, FieldRow, SelectField, TextField } from '@/components/ui/compact';
@@ -69,7 +69,8 @@ const SubinterfaceRow: React.FC<RowProps> = ({
   useEffect(() => {
     if (!Number.isNaN(sub.vlan) && vlanOfText(text) !== sub.vlan) setText(String(sub.vlan));
   }, [sub.vlan, text]);
-  const heading = words.heading(port.id, Number.isNaN(sub.vlan) ? '' : String(sub.vlan));
+  const vlanName = Number.isNaN(sub.vlan) ? '' : String(sub.vlan);
+  const heading = words.heading(port.id, vlanName);
   const id = `port-sub-${index}`;
   const parentOff = port.enabled === false;
 
@@ -84,8 +85,8 @@ const SubinterfaceRow: React.FC<RowProps> = ({
         <h5 className="text-sm font-semibold text-[var(--text-color)]">{heading}</h5>
         <button
           type="button"
-          aria-label={words.remove(heading)}
-          title={words.remove(heading)}
+          aria-label={words.removeNamed(port.id, vlanName)}
+          title={words.remove}
           className="p-1 rounded text-[var(--text-color-light)] hover:bg-[var(--bg-canvas)] hover:text-[var(--danger-color)]"
           onClick={onRemove}
         >
@@ -100,7 +101,13 @@ const SubinterfaceRow: React.FC<RowProps> = ({
           mono
           inputMode="numeric"
           value={text}
-          error={problems.vlan}
+          hint={words.vlanHint}
+          error={
+            // (what was typed and is no number is said as typed, as in the VLAN field of a switch)
+            Number.isNaN(sub.vlan) && text.trim()
+              ? t.interfaces.problems.notVlan(text.trim())
+              : problems.vlan
+          }
           onChange={e => {
             setText(e.target.value);
             onChange({ vlan: vlanOfText(e.target.value) });
@@ -225,9 +232,24 @@ const SubinterfaceEditor: React.FC<SubinterfaceEditorProps> = ({
     candidate.id === port.id ? port : candidate
   );
 
+  // Each block keeps a key of its own while the window is open, so that what
+  // it holds as typed (a VLAN that is not one yet, a DHCP range switched off)
+  // stays with its sub-interface when one above it is removed. Not the
+  // position, which passes to the next; not the object, which is new at each
+  // keystroke. Those the port came with get theirs at the first drawing.
+  const keys = useRef<number[]>([]);
+  const nextKey = useRef(0);
+  while (keys.current.length < subs.length) keys.current.push(nextKey.current++);
+  if (keys.current.length > subs.length) keys.current.length = subs.length;
+
   const change = (index: number, patch: Partial<SubInterface>) =>
     onChange(subs.map((sub, position) => (position === index ? { ...sub, ...patch } : sub)));
+  const add = () => {
+    keys.current.push(nextKey.current++);
+    onChange([...subs, { vlan: nextVlan(subs) }]);
+  };
   const remove = (index: number) => {
+    keys.current.splice(index, 1);
     const rest = subs.filter((_, position) => position !== index);
     onChange(rest.length > 0 ? rest : undefined);
   };
@@ -236,11 +258,7 @@ const SubinterfaceEditor: React.FC<SubinterfaceEditorProps> = ({
     <section aria-label={words.title} className="flex flex-col gap-2" data-testid="subinterfaces">
       <div className="flex items-center justify-between gap-4">
         <h4 className="text-sm font-semibold text-[var(--text-color)]">{words.title}</h4>
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={() => onChange([...subs, { vlan: nextVlan(subs) }])}
-        >
+        <Button variant="secondary" size="sm" onClick={add}>
           <Plus size={14} />
           {words.add}
         </Button>
@@ -248,7 +266,7 @@ const SubinterfaceEditor: React.FC<SubinterfaceEditorProps> = ({
       <p className={hintClass}>{subs.length === 0 ? words.none : words.intro}</p>
       {subs.map((sub, index) => (
         <SubinterfaceRow
-          key={index}
+          key={keys.current[index]}
           deviceType={deviceType}
           port={port}
           sub={sub}

@@ -111,7 +111,7 @@ describe('InspectorModal — «Porte»', () => {
     openInspector('R-1');
     openTab(/^Porte/);
     selectPort(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Rimuovi Porta 1.10' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Elimina la sottointerfaccia 1.10' }));
     saveDevice();
     expect(device('R-1').ports?.[0].subinterfaces?.map((one) => one.vlan)).toEqual([20, 30]);
     expect(resolveDhcp({ devices: store().devices, connections: store().connections }).pools).toHaveLength(0);
@@ -148,6 +148,21 @@ describe('InspectorModal — «Porte»', () => {
     );
     saveDevice();
     expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('La VLAN 10 ha già una sottointerfaccia'));
+  });
+
+  it('does not save a sub-interface whose VLAN is no number, and says which one by its place', () => {
+    openInspector('R-1');
+    openTab(/^Porte/);
+    selectPort(1);
+    fireEvent.change(
+      within(screen.getByTestId('subinterface-1')).getByLabelText('Numero VLAN'),
+      { target: { value: 'abc' } }
+    );
+    saveDevice();
+    expect(toast.error).toHaveBeenCalledWith(
+      'Porta 1, sottointerfaccia 2: Manca il numero della VLAN: scrivi un numero da 1 a 4094'
+    );
+    expect(device('R-1').ports?.[0].subinterfaces?.map((one) => one.vlan)).toEqual([10, 20, 30]);
   });
 });
 
@@ -233,7 +248,7 @@ describe('InspectorModal — «NAT»', () => {
     fireEvent.change(screen.getByLabelText("Indirizzo interno dell'inoltro 1"), { target: { value: '192.168.30.10' } });
     openTab(/^Porte/);
     selectPort(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Rimuovi Porta 1.30' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Elimina la sottointerfaccia 1.30' }));
     openTab(/^NAT/);
     expect(screen.getByText(/la porta 1 non ha la sottointerfaccia 1\.30/)).toBeInTheDocument();
     saveDevice();
@@ -249,6 +264,22 @@ describe('InspectorModal — the switch, and the cable', () => {
     fireEvent.change(screen.getByLabelText('VLAN nativa'), { target: { value: '99' } });
     saveDevice();
     expect(device('SW-1').ports?.find((port) => port.id === 24)?.nativeVlan).toBe(99);
+  });
+
+  it('draws an access port of SW-1 as one, even with sub-interfaces a file left on it', () => {
+    // (a file may keep them on a switch, where the engine ignores them)
+    const switchPorts = device('SW-1').ports!.map((port) =>
+      port.id === 1 ? { ...port, subinterfaces: [{ vlan: 20 }] } : port
+    );
+    store().loadTopology(
+      store().devices.map((one) => (one.label === 'SW-1' ? { ...one, ports: switchPorts } : one)),
+      store().connections
+    );
+    openInspector('SW-1');
+    openTab(/^Porte/);
+    const first = within(document.querySelector('.port-grid') as HTMLElement).getAllByRole('button')[0];
+    expect(first).toHaveClass('port-box-access');
+    expect(first).not.toHaveTextContent('T');
   });
 
   it('never offers a sub-interface as the end of a cable', async () => {

@@ -298,9 +298,15 @@ describe('what is wrong with a sub-interface as typed', () => {
   });
 
   it('a VLAN that is not one', () => {
-    for (const vlan of [0, 4095, 2.5, Number.NaN]) {
-      expect(check([stick(sub({ vlan }))]).vlan).toMatch(/non è una VLAN/);
+    for (const vlan of [0, 4095, 2.5]) {
+      expect(check([stick(sub({ vlan }))]).vlan).toBe(`${vlan} non è una VLAN: il numero va da 1 a 4094`);
     }
+  });
+
+  it('a VLAN left empty, or typed as no number at all, is said missing, with nothing blank in front', () => {
+    expect(check([stick(sub({ vlan: Number.NaN }))]).vlan).toBe(
+      'Manca il numero della VLAN: scrivi un numero da 1 a 4094'
+    );
   });
 
   it('a VLAN twice on a port, said on both', () => {
@@ -363,8 +369,17 @@ describe('what is wrong with a sub-interface as typed', () => {
   it('is part of the notice that refuses to save the device', () => {
     const bad = [stick(sub(), sub({ vlan: 20, ip: '192.168.10.9' }))];
     expect(firstInterfaceProblem('Router', bad, [])).toMatch(/^Porta 1\.10: 192\.168\.10\.0\/24 si sovrappone/);
-    expect(firstInterfaceProblem('Router', [stick(sub({ vlan: 0 }))], [])).toMatch(/^Porta 1: 0 non è una VLAN/);
     expect(firstInterfaceProblem('Router', [stick(sub(), sub({ vlan: 20, ip: '192.168.20.1' }))], [])).toBeUndefined();
+  });
+
+  it('the notice names a sub-interface without a good VLAN by its place on the port', () => {
+    expect(firstInterfaceProblem('Router', [stick(sub({ vlan: 0 }))], [])).toBe(
+      'Porta 1, sottointerfaccia 1: 0 non è una VLAN: il numero va da 1 a 4094'
+    );
+    const blank = [stick(sub(), sub({ vlan: Number.NaN, ip: '192.168.20.1' }))];
+    expect(firstInterfaceProblem('Router', blank, [])).toBe(
+      'Porta 1, sottointerfaccia 2: Manca il numero della VLAN: scrivi un numero da 1 a 4094'
+    );
   });
 
   it('on a switch they are not looked at: they are kept and ignored', () => {
