@@ -107,6 +107,7 @@ pixelcake> fail R-Riserva
 R-Riserva is down
 pixelcake> ping PC-Filiale-1 from PC-Sede-1
 Pinging PC-Filiale-1 (192.168.2.11) from PC-Sede-1...
+Reply from 192.168.1.1: Destination net unreachable.
 Ping failed (blocked): request: link R-Sede–R-Filiale is down
   dropped at: R-Sede
 pixelcake> show failures

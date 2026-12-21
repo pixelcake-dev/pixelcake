@@ -236,6 +236,7 @@ Router-Core: rule 1 added — deny ping from any to 192.168.20.10
   from now on Router-Core blocks what no rule allows
 pixelcake> ping Srv-Internal from PC-Office-1
 Pinging Srv-Internal (192.168.20.10) from PC-Office-1...
+Request timed out.
 Ping failed (blocked): request: router Router-Core: denied by rule 1 (deny ping from any to 192.168.20.10)
   dropped at: Router-Core
 pixelcake> browse Srv-Internal from PC-Office-1

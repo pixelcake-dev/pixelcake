@@ -100,6 +100,7 @@ Firewall-1: rule 1 added — deny ping from 192.168.1.2 to 192.168.1.3
     the link to Server-1 is on port 2, which is in no zone
 pixelcake> ping Server-1 from PC-1
 Pinging Server-1 (192.168.1.3) from PC-1...
+Request timed out.
 Ping failed (blocked): request: firewall Firewall-1: denied by rule 1 (deny ping from 192.168.1.2 to 192.168.1.3)
   dropped at: Firewall-1
 pixelcake> browse Server-1 from PC-1

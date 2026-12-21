@@ -49,6 +49,7 @@ pixelcake> interface 2 down on Router-1
 port 2 on Router-1 is now down
 pixelcake> ping Web-01 from PC-1
 Pinging Web-01 (192.168.20.10) from PC-1...
+Reply from 192.168.10.1: Destination net unreachable.
 Ping failed (blocked): request: port 2 on Router-1 is disabled
   dropped at: Router-1
 ```

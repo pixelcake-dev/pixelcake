@@ -65,6 +65,7 @@ pixelcake> remove route 192.168.2.0/24 from R-Sede
 R-Sede: 2 routes to 192.168.2.0/24 removed
 pixelcake> ping PC-Filiale-1 from PC-Sede-1
 Pinging PC-Filiale-1 (192.168.2.11) from PC-Sede-1...
+Reply from 192.168.1.1: Destination net unreachable.
 Ping failed (blocked): request: R-Sede has no route to 192.168.2.11
   dropped at: R-Sede
 pixelcake> add route 192.168.2.0/24 via 10.0.0.2 on R-Sede
@@ -96,6 +97,7 @@ pixelcake> remove route 192.168.1.0/24 from R-Filiale
 R-Filiale: 2 routes to 192.168.1.0/24 removed
 pixelcake> ping PC-Filiale-1 from PC-Sede-1
 Pinging PC-Filiale-1 (192.168.2.11) from PC-Sede-1...
+Request timed out.
 Ping failed (blocked): reply: R-Filiale has no route to 192.168.1.11
   dropped at: R-Filiale
 pixelcake> add route 192.168.1.0/24 via R-Sede on R-Filiale

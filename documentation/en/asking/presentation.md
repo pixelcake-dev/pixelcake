@@ -107,6 +107,7 @@ pixelcake> fail R-Backup
 R-Backup is down
 pixelcake> ping PC-Branch-1 from PC-HQ-1
 Pinging PC-Branch-1 (192.168.2.11) from PC-HQ-1...
+Reply from 192.168.1.1: Destination net unreachable.
 Ping failed (blocked): request: link R-HQ–R-Branch is down
   dropped at: R-HQ
 pixelcake> show failures

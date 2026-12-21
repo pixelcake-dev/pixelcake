@@ -51,6 +51,7 @@ Reply from 203.0.113.50: hops=7 time=40ms
   note: reply: firewall FW-Edge: no rule matches, zone policy untrust → trust allowed (reply to an allowed flow)
 pixelcake> ping PC-Vendite from Cliente-Remoto
 Pinging PC-Vendite (192.168.10.12) from Cliente-Remoto...
+Request timed out.
 Ping failed (blocked): request: Internet does not carry private addresses: 192.168.10.12 is not reachable from outside: no port forward publishes it for ping
   dropped at: Internet
 pixelcake> ping Web-Gestionale from Web-Gestionale

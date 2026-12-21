@@ -188,6 +188,7 @@ pixelcake> interface 3 nat off on FW-Edge
 port 3 on FW-Edge no longer does NAT: what leaves by it keeps its own address
 pixelcake> ping Remote-Customer from PC-Sales
 Pinging Remote-Customer (203.0.113.50) from PC-Sales...
+Request timed out.
 Ping failed (blocked): request: Internet does not carry private addresses: 192.168.10.12 has to be translated before it goes out, and NAT is off on port 3 on FW-Edge
   dropped at: Internet
   note: request: firewall FW-Edge: no rule matches, zone policy trust → untrust allowed
@@ -226,6 +227,7 @@ FW-Edge: forward 3 added — forward ping from interface 3 to 172.16.0.10
   from outside it is reached at 203.0.113.1
 pixelcake> ping Customer-Portal from Remote-Customer
 Pinging Customer-Portal (203.0.113.1) from Remote-Customer...
+Request timed out.
 Ping failed (blocked): request: firewall FW-Edge: no rule matches, zone policy untrust → dmz denied
   dropped at: FW-Edge
   note: request: Customer-Portal is behind NAT: reached at 203.0.113.1, where FW-Edge publishes it (port forward 3)

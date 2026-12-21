@@ -19,6 +19,7 @@ pixelcake> interface 3 nat off on FW-Edge
 port 3 on FW-Edge no longer does NAT: what leaves by it keeps its own address
 pixelcake> ping Remote-PC from PC-Office-1
 Pinging Remote-PC (203.0.113.50) from PC-Office-1...
+Request timed out.
 Ping failed (blocked): request: Internet does not carry private addresses: 192.168.10.11 has to be translated before it goes out, and NAT is off on port 3 on FW-Edge
   dropped at: Internet
   note: request: firewall FW-Edge: no rule matches, zone policy trust → untrust allowed
@@ -93,6 +94,7 @@ Page received from Web-Public
   note: HTTP response: Internet is not simulated: traffic assumed to pass
 pixelcake> ping Web-Public from Remote-PC
 Pinging Web-Public (172.16.0.10) from Remote-PC...
+Request timed out.
 Ping failed (blocked): request: Internet does not carry private addresses: 172.16.0.10 is not reachable from outside: no port forward publishes it for ping
   dropped at: Internet
 pixelcake> trace 172.16.0.10 from Remote-PC as web

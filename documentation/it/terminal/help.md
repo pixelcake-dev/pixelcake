@@ -17,9 +17,10 @@ help [<word>]
 
 ```ncl sample=empty
 pixelcake> help
-PixelCake terminal — NCL v0.7 (Network Command Language, vendor-neutral)
+PixelCake terminal — NCL v0.8 (Network Command Language, vendor-neutral)
   ping <target> [from <device>]                              does it answer? request and reply
   trace <target> [from <device>] [as web|email|dns]          one way, hop by hop, with what each device did
+  traceroute <target> [from <device>]                        the routers on the way, with the time to each (also tracert)
   browse | mail | download <target> [from <device>]          a whole web, email or download exchange
   resolve <name> [from <device>]                             ask the DNS server of a device what address a name stands for
   show devices | vlans | connections                         topology overview
@@ -35,6 +36,9 @@ PixelCake terminal — NCL v0.7 (Network Command Language, vendor-neutral)
   interface <n> up|down on <device>                          interface state (also enable|disable port <n>)
   interface <n> ip <address>/<prefix> on <device>            address of a router/firewall port or network card
   interface <n> access <vlan> | trunk <vlans>|all | default  VLAN of a switch port
+  interface <n> native <vlan>|none on <switch>               the VLAN a trunk carries untagged (native VLAN, 1 unless set)
+  interface <n>.<vlan> ip <address>/<prefix> on <router>     a sub-interface: one VLAN on a router port (router on a stick)
+  add|remove interface <n>.<vlan> on|from <router>           make or take away a sub-interface (up|down, zone, nat, pool too)
   interface <n> zone trust|untrust|dmz|none on <device>      security zone of a firewall port
   interface <n> nat [off] on <device>                        source NAT on a router/firewall port: what leaves takes its address
   interface <name> dhcp [off] on <device>                    a network card takes its address from a DHCP server
@@ -43,7 +47,7 @@ PixelCake terminal — NCL v0.7 (Network Command Language, vendor-neutral)
   add route <network>|default via <next hop> on <device>     static route (remove route <network> from <device>)
   add backup route <network> via <next hop> on <device>      second route to a network, used when the line of the first is down
   add rule allow|deny <service> from <src> to <dst> on <fw>  rule of a router or firewall (remove rule <n> from <fw>)
-  add forward <svc> from interface <n> to <address> on <dev> publish a service inside (remove forward <n> from <dev>)
+  add forward <svc> from interface <n> to <address> on <dev> publish a service inside (remove forward <n> from <dev>); <n> may be <port>.<vlan>
   add record <name> <address> on <server>                    a name a DNS server answers for (remove record <n>|<name> from <server>)
   add vlan <id> to <device>                                  VLAN list of a device (remove vlan <id> from <device>)
   connect <A> to <B>                                         create a link (disconnect <A> from <B>)
@@ -68,12 +72,18 @@ Con una parola, `help` stampa solo le righe la cui sintassi la contiene: `help r
 pixelcake> help ping
 ping <target> [from <device>]                              does it answer? request and reply
 pixelcake> help route
+traceroute <target> [from <device>]                        the routers on the way, with the time to each (also tracert)
 show routes | rules | nat [of] <device>                    routing table, rules, address translation
+interface <n>.<vlan> ip <address>/<prefix> on <router>     a sub-interface: one VLAN on a router port (router on a stick)
+add|remove interface <n>.<vlan> on|from <router>           make or take away a sub-interface (up|down, zone, nat, pool too)
 add route <network>|default via <next hop> on <device>     static route (remove route <network> from <device>)
 add backup route <network> via <next hop> on <device>      second route to a network, used when the line of the first is down
 pixelcake> ? vlan
 show devices | vlans | connections                         topology overview
 interface <n> access <vlan> | trunk <vlans>|all | default  VLAN of a switch port
+interface <n> native <vlan>|none on <switch>               the VLAN a trunk carries untagged (native VLAN, 1 unless set)
+interface <n>.<vlan> ip <address>/<prefix> on <router>     a sub-interface: one VLAN on a router port (router on a stick)
+add|remove interface <n>.<vlan> on|from <router>           make or take away a sub-interface (up|down, zone, nat, pool too)
 add vlan <id> to <device>                                  VLAN list of a device (remove vlan <id> from <device>)
 pixelcake> help stp
 show spanning-tree [[of] <switch>]                         which port of which switch is blocked, and why (also show stp)

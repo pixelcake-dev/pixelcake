@@ -28,6 +28,7 @@ Pinging Web-ERP (192.168.30.30) from PC-Sales...
 Reply from 192.168.30.30: hops=6 time=0.46ms
 pixelcake> ping Srv-Auth from Customer-Portal
 Pinging Srv-Auth (192.168.30.10) from Customer-Portal...
+Request timed out.
 Ping failed (blocked): request: firewall FW-Edge: no rule matches, zone policy dmz → trust denied
   dropped at: FW-Edge
 ```
@@ -85,6 +86,7 @@ Page received from Web-Public
   note: HTTP response: Internet is not simulated: traffic assumed to pass
 pixelcake> ping Srv-Internal from Web-Public
 Pinging Srv-Internal (192.168.20.10) from Web-Public...
+Request timed out.
 Ping failed (blocked): request: firewall FW-Edge: no rule matches, zone policy dmz → trust denied
   dropped at: FW-Edge
 ```
@@ -155,10 +157,12 @@ Page received from POS-SRV
   note: HTTP response: firewall FW-PA: no rule matches, zone policy trust → trust allowed
 pixelcake> ping POS-SRV from POS-PA-1
 Pinging POS-SRV (10.10.100.40) from POS-PA-1...
+Request timed out.
 Ping failed (blocked): request: firewall FW-PA: denied by rule 2 (deny any from 10.106.80.0/24 to any)
   dropped at: FW-PA
 pixelcake> ping CAM-BA-1 from Guest-PA-1
 Pinging CAM-BA-1 (10.105.60.11) from Guest-PA-1...
+Request timed out.
 Ping failed (blocked): request: firewall FW-PA: denied by rule 3 (deny any from 10.250.106.0/24 to 10.0.0.0/8)
   dropped at: FW-PA
 ```

@@ -96,6 +96,7 @@ pixelcake> set ip of PC-2 to 192.168.20.77
 PC-2: ip set to 192.168.20.77
 pixelcake> ping PC-2 from PC-1
 Pinging PC-2 (192.168.20.77) from PC-1...
+Reply from 192.168.10.1: Destination host unreachable.
 Ping failed (blocked): request: PC-2 (192.168.20.77) does not answer on the network of Router-1
   dropped at: Router-1
 ```

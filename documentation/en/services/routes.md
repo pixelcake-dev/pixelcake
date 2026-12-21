@@ -65,6 +65,7 @@ pixelcake> remove route 192.168.2.0/24 from R-HQ
 R-HQ: 2 routes to 192.168.2.0/24 removed
 pixelcake> ping PC-Branch-1 from PC-HQ-1
 Pinging PC-Branch-1 (192.168.2.11) from PC-HQ-1...
+Reply from 192.168.1.1: Destination net unreachable.
 Ping failed (blocked): request: R-HQ has no route to 192.168.2.11
   dropped at: R-HQ
 pixelcake> add route 192.168.2.0/24 via 10.0.0.2 on R-HQ
@@ -96,6 +97,7 @@ pixelcake> remove route 192.168.1.0/24 from R-Branch
 R-Branch: 2 routes to 192.168.1.0/24 removed
 pixelcake> ping PC-Branch-1 from PC-HQ-1
 Pinging PC-Branch-1 (192.168.2.11) from PC-HQ-1...
+Request timed out.
 Ping failed (blocked): reply: R-Branch has no route to 192.168.1.11
   dropped at: R-Branch
 pixelcake> add route 192.168.1.0/24 via R-HQ on R-Branch

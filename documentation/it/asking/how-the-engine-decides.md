@@ -89,6 +89,7 @@ RULES of FW-Edge (the first that matches decides)
   the reply to a flow it allowed passes
 pixelcake> ping Srv-Interno from Web-Pubblico
 Pinging Srv-Interno (192.168.20.10) from Web-Pubblico...
+Request timed out.
 Ping failed (blocked): request: firewall FW-Edge: no rule matches, zone policy dmz → trust denied
   dropped at: FW-Edge
 pixelcake> ping Web-Pubblico from PC-Uffici-1
@@ -119,6 +120,7 @@ Page received from Web-Pubblico
   note: HTTP response: Internet is not simulated: traffic assumed to pass
 pixelcake> ping Web-Pubblico from PC-Remoto
 Pinging Web-Pubblico (172.16.0.10) from PC-Remoto...
+Request timed out.
 Ping failed (blocked): request: Internet does not carry private addresses: 172.16.0.10 is not reachable from outside: no port forward publishes it for ping
   dropped at: Internet
 ```
@@ -197,6 +199,7 @@ Tracing route to PC-Filiale-1 (192.168.2.11) from PC-Sede-1:
 Trace complete: destination reached.
 pixelcake> ping PC-Filiale-1 from PC-Sede-1
 Pinging PC-Filiale-1 (192.168.2.11) from PC-Sede-1...
+Request timed out.
 Ping failed (blocked): reply: R-Filiale has no route to 192.168.1.11
   dropped at: R-Filiale
 ```
