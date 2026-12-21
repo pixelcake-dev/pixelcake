@@ -799,12 +799,30 @@ function dropFailure(topo: Topology, drop: Drop): L2Failure {
 /**
  * Shortest physical way from the sender to `targetId`, as device ids (sender
  * first), not over a cable that spanning tree blocks (no frame was ever to
- * take it). Over cables and devices that work, when they lead there: the
- * frame went that way, and what dropped it is on it. Else over any cable,
- * also one that is broken: the failure is the reason.
+ * take it). Over cables and devices that work, when they lead there and what
+ * they cross on the way carries frames (see carriesFrames): the frame went
+ * that way, and what dropped it is on it. Else over any cable, also one that
+ * is broken: the failure is the reason.
  */
 function physicalRoute(request: L2Request, targetId: string): string[] | undefined {
-  return routeOver(request, targetId, true) ?? routeOver(request, targetId, false);
+  const working = routeOver(request, targetId, true);
+  const byId = devicesById(request.topo);
+  const crossable = (id: string) => {
+    const device = byId.get(id);
+    return device !== undefined && carriesFrames(device);
+  };
+  if (working && working.slice(1, -1).every(crossable)) return working;
+  return routeOver(request, targetId, false);
+}
+
+/**
+ * True when a device passes a frame on to others: a bridge, a symbol that
+ * is not simulated, a router or firewall without interface addresses. An
+ * end device and an addressed router never do (see the header)
+ */
+function carriesFrames(device: NetworkDevice): boolean {
+  const role = forwardingRole(device);
+  return role === 'bridge' || role === 'passthrough' || isTransparentRouter(device);
 }
 
 function routeOver(request: L2Request, targetId: string, workingOnly: boolean): string[] | undefined {
