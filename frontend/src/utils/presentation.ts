@@ -122,7 +122,10 @@ export interface AnswerIcmp {
   steps: AnswerStep[];
   /** True when the error gets back to the sender */
   arrived: boolean;
-  /** When it does not get back: what is said about it, then the engine's reason (English) */
+  /**
+   * When it does not get back: what is said about it, then the engine's reason
+   * (English); for an error delivered to another device, which has none, where it ends
+   */
   stop?: { text: string; reason: string };
 }
 
@@ -161,7 +164,11 @@ export function answerIcmp(answer: FlowResult, labelOf: (deviceId: string) => st
       : {
           stop: {
             text: words.notArrived(sender),
-            reason: icmp.trace.failureReason ?? answer.failureReason ?? 'unknown reason',
+            // (a way that arrived somewhere else has no reason of its own: where it ends is said instead.
+            // The reason the packet itself was dropped is not the error's)
+            reason:
+              icmp.trace.failureReason ??
+              (icmp.trace.verdict === 'success' ? words.endsAt(hops[hops.length - 1].label) : 'unknown reason'),
           },
         }),
   };

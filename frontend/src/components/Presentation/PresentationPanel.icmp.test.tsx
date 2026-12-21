@@ -15,6 +15,7 @@ import { parseProjectFile } from '@/utils/projectFile';
 import { answerIcmp } from '@/utils/presentation';
 import { flowAnimation } from '@/utils/errorTrip';
 import { planAndEvaluateFlow } from '@/engine';
+import { setLanguage } from '@/i18n';
 import { liveTopology } from '@/utils/liveTopology';
 import { device, host, link, port, route, switchWith } from '@/test/networkFixtures';
 import fixtureText from '../../../../documentation/fixtures/building-router-on-a-stick.pixelcake.json?raw';
@@ -108,6 +109,34 @@ describe('PresentationPanel — the error message', () => {
     expect(block?.arrived).toBe(false);
     expect(block?.stop).toEqual({ text: 'Il messaggio di errore non arriva a PC-3.', reason: 'a firewall drops it' });
     expect(block?.title).toBe('Messaggio di errore: host irraggiungibile');
+  });
+
+  it('says where the error message ends when it is delivered short of the sender, not why the packet was dropped', () => {
+    serverDown();
+    const flow = planAndEvaluateFlow('ping', id('PC-3'), id('Server-1'), liveTopology(), { emailMode: 'auto' });
+    expect(flow.failureReason).toBeTruthy();
+    const labelOf = (deviceId: string) => network().devices.find((d) => d.id === deviceId)?.label ?? deviceId;
+    // a way delivered short of the sender, at a device that took the address for its own: the engine gives no reason
+    const short = {
+      ...flow,
+      icmp: { ...flow.icmp!, trace: { ...flow.icmp!.trace, hops: flow.icmp!.trace.hops.slice(0, -1) } },
+    };
+    expect(short.icmp.trace.verdict).toBe('success');
+    expect(short.icmp.trace.failureReason).toBeUndefined();
+    expect(short.icmp.trace.hops.map((hop) => hop.label)).toEqual(['R-1', 'SW-1']);
+
+    const block = answerIcmp(short, labelOf);
+    expect(block?.arrived).toBe(false);
+    expect(block?.stop).toEqual({ text: 'Il messaggio di errore non arriva a PC-3.', reason: 'Si ferma su SW-1.' });
+    setLanguage('en');
+    expect(answerIcmp(short, labelOf)?.stop).toEqual({
+      text: 'The error message does not reach PC-3.',
+      reason: 'It stops at SW-1.',
+    });
+
+    // a way dropped with no reason given: that is said, and the packet's own reason is not borrowed
+    const unexplained = { ...short, icmp: { ...short.icmp, trace: { ...short.icmp.trace, verdict: 'blocked' as const } } };
+    expect(answerIcmp(unexplained, labelOf)?.stop?.reason).toBe('unknown reason');
   });
 });
 

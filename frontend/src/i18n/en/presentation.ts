@@ -205,6 +205,8 @@ export const presentation: Dictionary['presentation'] = {
     route: (device: string, address: string, to: string) => `From ${device} (${address}) to ${to}`,
     /** The error was sent and did not get back: the reason follows, as the engine wrote it */
     notArrived: (to: string) => `The error message does not reach ${to}.`,
+    /** In place of the reason, when the error was delivered to another device: the engine gives none */
+    endsAt: (device: string) => `It stops at ${device}.`,
   },
 
   /** The small menu a click on a device or on a cable opens */
