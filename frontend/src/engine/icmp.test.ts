@@ -675,6 +675,22 @@ describe('what the sender of a ping sees', () => {
     expect(senderView(planAndEvaluateFlow('ping', 'pc1', 'pc2', down), down)).toEqual({ kind: 'local' });
   });
 
+  it('nothing to add where the sender looks for the address on its own network and a router is in the way', () => {
+    // PC-1 is 192.168.10.11/16: it takes PC-2 (192.168.30.11) for a neighbour and
+    // looks for it right there, but R1 does not pass traffic within one network.
+    // A real computer finds out by itself: nobody answers its ARP
+    const wide = chain();
+    wide.devices[0] = host('pc1', '192.168.10.11', '192.168.10.1', {
+      label: 'PC-1',
+      nics: [nic({ ip: '192.168.10.11', subnet: '255.255.0.0', gateway: '192.168.10.1' })],
+    });
+    const flow = planAndEvaluateFlow('ping', 'pc1', 'pc2', wide);
+    expect(flow.failureReason).toContain('a router does not pass traffic within one network');
+    expect(flow.icmp).toBeUndefined();
+    expect(senderView(flow, wide)).toEqual({ kind: 'local' });
+    expect(droppedAtHome(flow.legs[0].trace, wide)).toBe(true);
+  });
+
   it('a router further on that refuses the packet at its interface: the router before says so', () => {
     // R1 hands it to R2, whose port 1 is switched off: R1's way out is down
     const t = routed({ r2: { ports: [port(1, { ip: '10.0.0.2', enabled: false }), port(2, { ip: '192.168.30.1' }), port(3)] } });

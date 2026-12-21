@@ -198,8 +198,11 @@ export interface L2Failure {
   /**
    * Set when the router the frame reached refused it at its own interface
    * (a port switched off, no sub-interface for the VLAN of the frame or one
-   * switched off, no address for untagged traffic): it never took the
-   * packet, as if it were down
+   * switched off, no address for untagged traffic), or when a router sits
+   * between a device and one it takes for a neighbour (a router does not
+   * pass traffic within one network): it never took the packet, as if it
+   * were down, and to the device that sent it nobody answered on its own
+   * network
    */
   refused?: boolean;
   /**
@@ -1080,12 +1083,15 @@ function explain(request: L2Request, outcome: WalkOutcome): L2Failure {
     // 3. A router sits between two devices addressed in one network
     const blockingRouter = firstOnRoute(outcome.routers, arrivalLink, route);
     if (blockingRouter) {
-      return failure(
+      const behind = failure(
         topo,
         `${target.label} (${wantIp}) is addressed inside the network of ${from.label} but sits ` +
           `behind ${blockingRouter.device.label}: a router does not pass traffic within one network`,
         blockingRouter
       );
+      // (the router never takes the packet: whoever looked for the address on its own network gets no answer)
+      behind.refused = true;
+      return behind;
     }
   } else {
     // 3. A router is there, on another address

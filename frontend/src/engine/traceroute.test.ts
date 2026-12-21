@@ -7,7 +7,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { device, forward, host, link, port, route, rule, switchWith, topo } from '@/test/networkFixtures';
+import { device, forward, host, link, nic, port, route, rule, switchWith, topo } from '@/test/networkFixtures';
 import type { NetworkDevice } from '@/types';
 import { withFailures } from './failures';
 import { planAndEvaluateFlow } from './flows';
@@ -193,6 +193,19 @@ describe('traceroute dropped where nobody says so', () => {
     expect(result.hops).toEqual([]);
     expect(result.verdict).toBe('blocked');
     expect(result.stopReason).toBe('port 1 on R1 is disabled');
+  });
+
+  it('a destination taken for a neighbour, with a router in the way: no hop at all, as when nobody answers its ARP', () => {
+    // PC-1 is 192.168.10.11/16: it looks for PC-2 (192.168.30.11) on its own network
+    const t = routed();
+    t.devices[0] = host('pc1', '192.168.10.11', '192.168.10.1', {
+      label: 'PC-1',
+      nics: [nic({ ip: '192.168.10.11', subnet: '255.255.0.0', gateway: '192.168.10.1' })],
+    });
+    const result = traceroute(t, 'pc1', 'pc2');
+    expect(result.hops).toEqual([]);
+    expect(result.verdict).toBe('blocked');
+    expect(result.stopReason).toContain('a router does not pass traffic within one network');
   });
 });
 
