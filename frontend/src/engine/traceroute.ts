@@ -39,7 +39,7 @@ import type { Topology, TraceResult, Verdict } from './types';
 import { devicesById, isInternetLike } from './topology';
 import { traceRoute } from './trace';
 import { planAndEvaluateFlow } from './flows';
-import { droppedAtHome, icmpTrip } from './icmp';
+import { droppedAtHome, icmpArrived, icmpTrip } from './icmp';
 import { END_DEVICE_MS, pathMs, roundTripMs } from './latency';
 import { withOwnMemo } from './memo';
 
@@ -164,7 +164,7 @@ function probe(
   const answer = (sent: TraceResult, mark?: TracerouteHop['mark']): Omit<TracerouteHop, 'ttl'> => {
     const origin = sent.icmpFrom;
     const back = icmpTrip(sent, sourceId, topo);
-    if (!origin || back?.verdict !== 'success') return { kind: 'silent' };
+    if (!origin || !back || !icmpArrived({ trace: back, toId: sourceId })) return { kind: 'silent' };
     const ms = pathMs(upTo(sent, origin.deviceId), topo) + pathMs(back, topo) + END_DEVICE_MS;
     // (where the sender sees the answer come from: a NAT device on the way may have translated it)
     const address = back.seenSourceIp ?? origin.address;

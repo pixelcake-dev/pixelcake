@@ -564,6 +564,45 @@ describe('NAT on the way of the error', () => {
   });
 });
 
+describe('the error about a dropped reply, through a port forward', () => {
+  it('from the device that forwards goes to the server, the source it saw before its own NAT', () => {
+    // FW's gateway is an address nobody has: the reply is dropped at FW, already translated
+    const t = published({ internet: false, fw: { gateway: '203.0.113.9' } });
+    const flow = pingPublished(t);
+    expect(flow.failureReason).toBe(
+      'reply: FW uses gateway 203.0.113.9, but R-ISP port 2 on its network is 203.0.113.1'
+    );
+    expect(flow.icmp).toMatchObject({ kind: 'host-unreachable', deviceId: 'fw', address: '10.0.0.1', leg: 1, toId: 'srv' });
+    expect(flow.icmp?.trace.targetIp).toBe('10.0.1.10');
+    expect(flow.icmp?.trace.verdict).toBe('success');
+    expect(icmpAnimation(flow).path).toEqual(['fw', 'rin', 'srv']);
+    expect(senderView(flow, t)).toEqual({ kind: 'timeout' });
+  });
+
+  it('from a router beyond it is sent on to the server by the device that forwards', () => {
+    // R-ISP's network on the client's side is a /30 that does not hold the client: no way back
+    const isp = { ports: [port(1, { ip: '198.51.100.1', subnet: '255.255.255.252' }), port(2, { ip: '203.0.113.1' })] };
+    const t = published({ isp });
+    const flow = pingPublished(t);
+    expect(flow.failureReason).toBe('reply: R-ISP has no route to 198.51.100.10');
+    expect(flow.icmp).toMatchObject({ kind: 'net-unreachable', deviceId: 'isp', address: '203.0.113.1', leg: 1, toId: 'srv' });
+    const trip = flow.icmp?.trace;
+    expect(trip?.verdict).toBe('success');
+    expect(ids(trip)).toEqual(['isp', 'internet', 'fw', 'rin', 'srv']);
+    expect(trip?.hops[2].note).toContain('NAT: destination 203.0.113.2 → 10.0.1.10 (reply to a translated flow)');
+  });
+
+  it('has come back only where its way ends at the device it is for', () => {
+    const t = cut(routed(), 'sw1--pc2');
+    const flow = planAndEvaluateFlow('ping', 'pc1', 'pc2', t);
+    expect(senderView(flow, t).kind).toBe('icmp');
+    // a way delivered short of the sender, at a device that took the address for its own
+    const icmp = flow.icmp!;
+    const short = { ...flow, icmp: { ...icmp, trace: { ...icmp.trace, hops: icmp.trace.hops.slice(0, -1) } } };
+    expect(senderView(short, t)).toEqual({ kind: 'timeout' });
+  });
+});
+
 describe('what the sender of a ping sees', () => {
   it('the reply', () => {
     const t = routed();

@@ -26,6 +26,7 @@
  */
 
 import type { FlowResult, IcmpMessage } from './flows';
+import type { NatTranslation } from './nat';
 import type { IcmpKind, Topology, TraceResult } from './types';
 import { devicesById, forwardingRole, isInternetLike } from './topology';
 import { traceRoute } from './trace';
@@ -37,21 +38,38 @@ import { traceRoute } from './trace';
  * router saw it (all of them in a loop, which the packet went round), and
  * the NAT devices remember what they translated. Undefined when nobody sends
  * an error about the packet.
+ *
+ * `request`: when the dropped packet is a reply, what the NAT devices
+ * remember of the request it answers (its `translations`). A device that
+ * forwarded the request sent the reply on with its own address in place of
+ * the one of the device that answers: it knows the error is for that device.
  */
-export function icmpTrip(dropped: TraceResult, senderId: string, topo: Topology): TraceResult | undefined {
+export function icmpTrip(
+  dropped: TraceResult,
+  senderId: string,
+  topo: Topology,
+  request?: readonly NatTranslation[]
+): TraceResult | undefined {
   const origin = dropped.icmpFrom;
   if (!origin) return undefined;
   const ids = dropped.hops.map(hop => hop.deviceId);
   const upTo = origin.kind === 'time-exceeded' ? ids.length : ids.lastIndexOf(origin.deviceId) + 1;
+  // What a reply was translated into on its way, as a flow translated at
+  // its source: the error to the address it left with goes on to the device
+  // that answered
+  const answered: NatTranslation[] = (request ?? [])
+    .filter(entry => entry.kind === 'forward')
+    .map(entry => ({ ...entry, kind: 'source' }));
+  const translated = [...(dropped.translations ?? []), ...answered];
   // The address the router saw the packet come from: as it arrived, before
   // the router translated it itself
-  const own = dropped.translations?.find(entry => entry.deviceId === origin.deviceId && entry.kind === 'source');
+  const own = translated.find(entry => entry.deviceId === origin.deviceId && entry.kind === 'source');
   const seen = own ? own.inside : (dropped.seenSourceIp ?? dropped.sourceIp);
   if (seen === undefined) return undefined;
   return traceRoute(origin.deviceId, senderId, topo, {
     returnTraffic: true,
     requestPath: ids.slice(0, upTo),
-    natState: dropped.translations,
+    natState: request ? [...answered, ...request, ...(dropped.translations ?? [])] : dropped.translations,
     service: 'ping',
     sourceIp: origin.address,
     targetIp: seen,
@@ -61,17 +79,28 @@ export function icmpTrip(dropped: TraceResult, senderId: string, topo: Topology)
 
 /**
  * The ICMP error about the packet of leg `leg`, sent by `senderId`, with its
- * way back; undefined when nobody sends one (see FlowResult.icmp)
+ * way back; undefined when nobody sends one (see FlowResult.icmp).
+ * `request`: for a reply, the translations of its request (see icmpTrip).
  */
 export function icmpMessage(
   dropped: TraceResult,
   leg: number,
   senderId: string,
-  topo: Topology
+  topo: Topology,
+  request?: readonly NatTranslation[]
 ): IcmpMessage | undefined {
-  const trace = icmpTrip(dropped, senderId, topo);
+  const trace = icmpTrip(dropped, senderId, topo, request);
   if (!dropped.icmpFrom || !trace) return undefined;
   return { ...dropped.icmpFrom, leg, toId: senderId, trace };
+}
+
+/**
+ * True when the error got back to the device it is for: its way arrived,
+ * and ended there (not at a device that took the address for its own)
+ */
+export function icmpArrived(icmp: Pick<IcmpMessage, 'trace' | 'toId'>): boolean {
+  const { hops, verdict } = icmp.trace;
+  return verdict === 'success' && hops[hops.length - 1]?.deviceId === icmp.toId;
 }
 
 /**
@@ -138,7 +167,7 @@ export function senderView(flow: FlowResult, topo: Topology): SenderView {
   const requestDropped = flow.legs.length === 1 && request.trace.verdict !== 'success';
   if (requestDropped && droppedAtHome(request.trace, topo)) return { kind: 'local' };
   const { icmp } = flow;
-  if (requestDropped && icmp && icmp.leg === 0 && icmp.trace.verdict === 'success') {
+  if (requestDropped && icmp && icmp.leg === 0 && icmpArrived(icmp)) {
     const address = icmp.trace.seenSourceIp ?? icmp.address;
     return { kind: 'icmp', icmp: icmp.kind, deviceId: icmp.deviceId, address };
   }

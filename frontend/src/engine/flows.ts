@@ -355,8 +355,9 @@ function evaluateLegs(plans: LegPlan[], topo: Topology, planNotes: string[]): Fl
     }
 
     if (trace.verdict !== 'success') {
-      // (the router that dropped it may say so to the sender of the leg)
-      const icmp = icmpMessage(trace, legs.length - 1, plan.fromId, topo);
+      // (the router that dropped it may say so to the sender of the leg; a
+      // NAT device on the way knows the reply by what it did to its request)
+      const icmp = icmpMessage(trace, legs.length - 1, plan.fromId, topo, options.natState);
       return {
         verdict: trace.verdict,
         legs,
