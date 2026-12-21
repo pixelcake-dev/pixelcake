@@ -32,8 +32,9 @@ examples: https://app.pixelcake.dev/docs/terminal/ (source in
 **New in v0.8:** a real traceroute, what a failed ping tells, and routers on a
 stick. `traceroute` (and `tracert`) is no longer `trace`: it sends echo
 requests with a time to live of 1, 2, 3…, and lists the routers that answer,
-each with the address of the interface the probe came in by and the time of
-its round trip; the Internet symbol is one hop with no address and no time,
+each with the address of the interface the probe came in by (as the sender
+sees it: behind a NAT device, the translated one) and the time of its round
+trip; the Internet symbol is one hop with no address and no time,
 `!N` and `!H` mark a router that answers network or host unreachable, and a
 firewall or the Internet that drops the probe in silence ends the list after
 one line of `* * *`. `trace` stays what it was. A ping that fails now says,
@@ -208,7 +209,7 @@ out: `["on" device]`.
 |---|---|
 | `ping <target> [from <device>]` | Echo semantics: BOTH directions evaluated (request + reply), round trip animated on the canvas. The time printed is that of the request on its path and of the reply on its own (see *Time*). |
 | `trace <target> [from <device>] [as <service>]` | One way; prints every hop with what the device did (the VLAN, the route taken, the firewall decision) as the packet reaches it. `as web` / `as email` traces that service instead of a ping, which matters to firewall rules. |
-| `traceroute <target> [from <device>]` | The routers on the way, as `traceroute -I` and `tracert` find them: echo requests with a time to live of 1, 2, 3…, up to 30 hops. Each router that forwards a probe takes one off; the one where it runs out answers "time exceeded", from the interface the probe came in by, and the line has its address and the round trip. See *ICMP errors and traceroute*. Alias: `tracert`. |
+| `traceroute <target> [from <device>]` | The routers on the way, as `traceroute -I` and `tracert` find them: echo requests with a time to live of 1, 2, 3…, up to 30 hops. Each router that forwards a probe takes one off; the one where it runs out answers "time exceeded", from the interface the probe came in by, and the line has its address and the round trip. Behind a NAT device the answer is translated on its way back, so the line shows the address the sender sees it come from (on the way to a server published by a port forward, the public address of the device that forwards), not the router's own. See *ICMP errors and traceroute*. Alias: `tracert`. |
 | `browse <target> [from <device>]` | A whole web exchange: HTTP request, then the response. Aliases: `web`, `curl`. |
 | `mail <target> [from <device>]` | An email: submitted to a mail server, fetched by the recipient (see *Email and flow models*). Alias: `email`. |
 | `download <target> [from <device>]` | Download request, then the data. To a firewall a download is web traffic. Alias: `wget`. |
@@ -304,6 +305,13 @@ expired in transit`), or `Request timed out.` when nothing came back. A packet
 that never leaves the sender's own network (no gateway, no address, nobody
 answering on it) gets no such line: the computer finds that out by itself.
 The animation shows the error on its way back.
+
+The address in `Reply from <address>: …` and in each line of `traceroute` is
+the one the sender sees the answer come from. It is the address of the
+interface the packet came in by, unless a NAT device on the way back
+translated the answer: on the way to a server published by a port forward,
+the routers behind the device that forwards answer with its public address,
+not with their own.
 
 `traceroute` lists, for each time to live, who answered: a router (`R-1
 (192.168.10.1)  0.12 ms`), the Internet symbol (one hop, no address, no

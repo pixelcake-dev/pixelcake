@@ -25,7 +25,9 @@ Asks whether the target answers: a request from the source to the target, and a 
 
 An answer that arrives says `Reply from <address>: hops=<n> time=<t>ms`. The number of hops is the number of devices the request crossed, the two ends included. The time is not measured: it is worked out from the path of the request and from the path of the reply, the cables they go along and the devices they cross ([the time of a ping](../asking/how-the-engine-decides.md#time)).
 
-An answer that does not arrive says `Ping failed (<verdict>): <reason>`, and under it `dropped at:` the device that dropped the packet. The reason says whether it was the request or the reply, and what stopped it: the device, the port, the route or the rule. The verdict is one of four words:
+A ping that fails first prints what the computer that pinged would see, in the words of a ping program. `Reply from <address>: Destination net unreachable.` and `Reply from <address>: Destination host unreachable.` are the error a router sent back: it had no way on for the packet (net), or it had one and the way after it failed, for instance because nobody has the address (host). `Reply from <address>: TTL expired in transit.` is the error of the router where the packet ran out of time going round a routing loop. The address is the one the error comes from, usually the interface by which the packet came into that router. `Request timed out.` means that nothing came back: a firewall rule dropped the packet, the Internet refused a private address, or the reply, or the error, was dropped on its way back, and nobody sends an error for those. There is no such line when the packet never left the sender's own network, as when the sender has no gateway, or nobody on its network answers for the address (a real computer finds that out by itself, when nobody answers its ARP request). Who sends which error is in the specification, under [ICMP errors and traceroute](https://github.com/pixelcake-dev/pixelcake/blob/main/docs/terminal-commands.md#icmp-errors-and-traceroute).
+
+Then an answer that does not arrive says `Ping failed (<verdict>): <reason>`, and under it `dropped at:` the device that dropped the packet. The reason says whether it was the request or the reply, and what stopped it: the device, the port, the route or the rule. The verdict is one of four words:
 
 | Verdict | What it means |
 |---|---|
@@ -114,7 +116,7 @@ traceroute <target> [from <device>]
 tracert <target> [from <device>]
 ```
 
-Lists the routers on the way, one line each, with the address of the interface the probe came in by and the time to it: echo requests with a time to live of 1, 2, 3… and the answer of the router where it runs out. The Internet symbol is one line with no address and no time. A router that answers network or host unreachable ends the list with `!N` or `!H`; a drop that nobody reports prints `* * *` once and stops. It is `tracert` too, and it is not `trace`, which follows the packet one way and says what each device did.
+Lists the routers on the way, one line each, with the address of the interface the probe came in by and the time to it: echo requests with a time to live of 1, 2, 3… and the answer of the router where it runs out. Behind a NAT device the answer is translated on its way back, so the line shows the address the sender sees it come from (on the way to a server published by a port forward, the public address of the device that forwards), not the router's own; the same holds for the address of `Reply from <address>: …` after a ping that fails. The Internet symbol is one line with no address and no time. A router that answers network or host unreachable ends the list with `!N` or `!H`; a drop that nobody reports prints `* * *` once and stops. It is `tracert` too, and it is not `trace`, which follows the packet one way and says what each device did.
 
 ## browse {#browse}
 
