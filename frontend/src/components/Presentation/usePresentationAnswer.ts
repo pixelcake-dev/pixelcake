@@ -14,6 +14,7 @@ import { useSimulationStore } from '@/store/simulationStore';
 import { hasFailures, planAndEvaluateFlow, withFailures } from '@/engine';
 import type { Failures, FlowResult, ImpactReport, Topology } from '@/engine';
 import { routeOf } from '@/utils/presentation';
+import { flowAnimation, type FlowAnimation } from '@/utils/errorTrip';
 import { useImpact } from '@/utils/useImpact';
 
 export interface PresentationAnswer {
@@ -28,6 +29,8 @@ export interface PresentationAnswer {
   impact: ImpactReport | null;
   /** True while the effect of the failures is being worked out (the answer is there already) */
   impactComputing: boolean;
+  /** What the canvas animates for the answer: its way, then the way of the ICMP error when there is one */
+  animation: FlowAnimation | null;
   /**
    * How far the packet of this answer has got, as a position in its
    * animation; null when it is not travelling (the whole answer is shown)
@@ -103,6 +106,8 @@ export function usePresentationAnswer(): PresentationAnswer {
     );
   }, [devices, connections]);
 
+  const animation = useMemo(() => (answer ? flowAnimation(answer) : null), [answer]);
+
   // The way of the answer, for the canvas to mark
   useEffect(() => {
     usePresentationStore.getState().setRoute(routeOf(answer));
@@ -124,19 +129,19 @@ export function usePresentationAnswer(): PresentationAnswer {
     if (played.current === playKey) return;
     played.current = playKey;
     const simulation = useSimulationStore.getState();
-    if (answer && answer.animationPath.length >= 2) {
-      simulation.startSimulation(answer.animationPath, flow, answer.animationLinks);
+    if (answer && animation && animation.path.length >= 2) {
+      simulation.startSimulation(animation.path, flow, animation.links, null, animation.icmpFrom);
     } else if (simulation.isRunning) {
       simulation.stopSimulation();
     }
-  }, [playKey, answer, flow]);
+  }, [playKey, answer, animation, flow]);
 
   // The run on the canvas is this answer's when it travels on this very path
   const reached = useSimulationStore((state) => {
-    if (!answer || !state.isRunning || state.path !== answer.animationPath) return null;
+    if (!animation || !state.isRunning || state.path !== animation.path) return null;
     const next = state.currentHop + 1;
     return state.activeDeviceId === state.path[next] ? next : state.currentHop;
   });
 
-  return { answer, intactAnswer, impact, impactComputing, reached };
+  return { answer, intactAnswer, impact, impactComputing, animation, reached };
 }

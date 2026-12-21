@@ -55,6 +55,12 @@ interface SimulationStore {
   isPacketReversed: boolean;
   /** How the run in progress ends, when whoever started it said so */
   outcome: SimulationOutcome | null;
+  /**
+   * Index in `path` of the router an ICMP error starts from, when the run
+   * ends with one: the stretches from there on are the error's, drawn with
+   * the look of a failure. Null: no error in this run.
+   */
+  icmpFrom: number | null;
   /** What the last run that got to its end left on the canvas */
   answer: SimulationOutcome | null;
 
@@ -67,7 +73,8 @@ interface SimulationStore {
     path: string[],
     flowModel: FlowModelType,
     links?: string[],
-    outcome?: SimulationOutcome | null
+    outcome?: SimulationOutcome | null,
+    icmpFrom?: number | null
   ) => number;
   /** The packet got to the end of its way: the run is over, its answer stays */
   finishSimulation: () => void;
@@ -95,6 +102,7 @@ const IDLE = {
   currentEdgeDuration: 0,
   isPacketReversed: false,
   outcome: null,
+  icmpFrom: null,
   answer: null,
 };
 
@@ -108,9 +116,9 @@ export const useSimulationStore = create<SimulationStore>((set, get) => ({
   speed: 1,
 
   // Actions
-  startSimulation: (path, flowModel, links = [], outcome = null) => {
+  startSimulation: (path, flowModel, links = [], outcome = null, icmpFrom = null) => {
     const runId = get().runId + 1;
-    set({ ...IDLE, isRunning: true, runId, flowModel, path, links, outcome });
+    set({ ...IDLE, isRunning: true, runId, flowModel, path, links, outcome, icmpFrom });
     return runId;
   },
 

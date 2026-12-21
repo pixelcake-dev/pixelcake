@@ -8,6 +8,9 @@
  * One run at a time: a new `startSimulation`, a stop or an unmount cancels
  * the run in progress at once, so two packets never fight over the store.
  *
+ * A run can end with an ICMP error going back to the sender (`icmpFrom` in
+ * the store): its stretches are drawn by CustomEdge with the look of a failure.
+ *
  * A run that gets to its end leaves its answer on the canvas (see
  * simulationStore). The answer is about the drawing as it was: any change
  * to the devices or to the cables takes it away.
@@ -44,7 +47,7 @@ const PacketAnimation = () => {
     if (!isRunning) return;
 
     const simulation = useSimulationStore.getState();
-    const { path, links } = simulation;
+    const { path, links, icmpFrom } = simulation;
     if (path.length < 2) {
       simulation.stopSimulation();
       return;
@@ -82,7 +85,15 @@ const PacketAnimation = () => {
         // A device or a cable removed while the packet travels, or the next
         // leg starting on another device (a mail fetched by its recipient):
         // skip the stretch
-        if (!fromNode || !toNode || !connection) continue;
+        if (!fromNode || !toNode || !connection) {
+          // The error starts on its router, with no cable from where the packet was dropped:
+          // it appears there after a stop, as a new packet
+          if (icmpFrom !== null && i === icmpFrom - 1) {
+            await wait(HOP_PAUSE_MS / useSimulationStore.getState().speed);
+            if (cancelled) return;
+          }
+          continue;
+        }
 
         const centre = (node: typeof fromNode) => ({
           x: node.position.x + (node.width ?? DEVICE_METRICS.width) / 2,
