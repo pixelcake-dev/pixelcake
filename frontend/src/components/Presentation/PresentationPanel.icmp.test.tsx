@@ -72,6 +72,25 @@ describe('PresentationPanel — the error message', () => {
     expect(block.queryByText(/non arriva/)).toBeNull();
   });
 
+  it('ties each step of the error to the place the board plays it, from the router on', () => {
+    serverDown();
+    const flow = planAndEvaluateFlow('ping', id('PC-3'), id('Server-1'), liveTopology(), { emailMode: 'auto' });
+    const { path, icmpFrom } = flowAnimation(flow);
+    // the packet went on past R-1 to SW-1 before it was dropped: the error is a stretch of its own, from R-1,
+    // after the flow's last stop, not at it
+    expect(flow.animationPath.map((deviceId) => network().devices.find((d) => d.id === deviceId)?.label)).toEqual([
+      'PC-3',
+      'SW-1',
+      'R-1',
+      'SW-1',
+    ]);
+    expect(icmpFrom).toBe(flow.animationPath.length);
+    expect(path[icmpFrom!]).toBe(id('R-1'));
+    const steps = answerIcmp(flow, (deviceId) => deviceId)?.steps ?? [];
+    expect(steps.map((step) => step.deviceId)).toEqual(path.slice(icmpFrom!));
+    expect(steps.map((step) => step.animationIndex)).toEqual(steps.map((_, index) => icmpFrom! + index));
+  });
+
   it('the verdict and the summary are what they were: the packet does not arrive', () => {
     serverDown();
     render(<PresentationPanel />);

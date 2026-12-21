@@ -248,6 +248,16 @@ describe('PortEditor — VLAN of a switch port', () => {
     expect(screen.queryByLabelText(ACCESS)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(TRUNK)).not.toBeInTheDocument();
   });
+
+  it('a switch of a type of its own has the VLAN too, as the engine reads it', () => {
+    // the engine takes any type with "switch" in it for a switch (engine/topology.ts)
+    const { port } = renderEditor({ id: 3, enabled: true, portType: 'access', vlan: 10 }, 'Core Switch');
+    type(ACCESS, '5000');
+    expect(screen.getByRole('alert')).toHaveTextContent('5000 non è una VLAN: il numero va da 1 a 4094');
+    expect(port().vlan).toBe(10);
+    type(ACCESS, '20');
+    expect(port().vlan).toBe(20);
+  });
 });
 
 describe('PortEditor — security zone of a firewall port', () => {
@@ -278,6 +288,13 @@ describe('PortEditor — security zone of a firewall port', () => {
   it('a router port has no zone', () => {
     renderEditor({ id: 2, enabled: true }, 'Router');
     expect(screen.queryByLabelText(ZONE)).not.toBeInTheDocument();
+  });
+
+  it('a firewall of a type of its own has the zone too, as the engine reads it', () => {
+    // the engine takes any type with "firewall" in it for a firewall (engine/firewall.ts)
+    const { port } = renderEditor({ id: 2, enabled: true, portType: 'wan' }, 'Edge Firewall');
+    type(ZONE, 'untrust');
+    expect(port().securityZone).toBe('untrust');
   });
 });
 

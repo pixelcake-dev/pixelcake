@@ -71,7 +71,7 @@ export function portProblems(deviceType: string, port: Port): PortProblems {
       if (problem) problems.pool = problem;
     }
   }
-  if (deviceType === 'Switch' && typeof port.vlan === 'number' && !isVlanNumber(port.vlan)) {
+  if (deviceType.toLowerCase().includes('switch') && typeof port.vlan === 'number' && !isVlanNumber(port.vlan)) {
     problems.vlan = t.interfaces.problems.notVlan(port.vlan);
   }
   if (!portsCarryAddress(deviceType) && port.nativeVlan !== undefined) {

@@ -374,10 +374,8 @@ describe('add forward from a sub-interface', () => {
 
 describe('interface <n> native <vlan> on a trunk', () => {
   it('sets the native VLAN, and takes it back to 1', () => {
-    expect(say('interface 24 native 99 on SW-1')).toEqual([
-      'port 24 on SW-1: native VLAN is now 99',
-      '  both ends of a cable should agree: with different native VLANs, untagged frames change VLAN',
-    ]);
+    // R-1 at the other end has no sub-interface for VLAN 99: nothing to warn of
+    expect(say('interface 24 native 99 on SW-1')).toEqual(['port 24 on SW-1: native VLAN is now 99']);
     expect(device('SW-1').ports!.find((p) => p.id === 24)!.nativeVlan).toBe(99);
     expect(say('show vlans').at(-1)).toBe('  SW-1 port 24 is a trunk for every VLAN, native VLAN 99');
     expect(say('interface 24 native 99 on SW-1')).toEqual(['port 24 on SW-1: the native VLAN is 99 already']);
@@ -399,6 +397,41 @@ describe('interface <n> native <vlan> on a trunk', () => {
       '  make it a trunk first: interface 5 trunk <vlans>|all on SW-1',
     ]);
     expect(say('interface 1 native 20 on R-1')[0]).toBe('a native VLAN is set on a trunk port of a switch: R-1 is a Router');
+  });
+
+  it('warns when the switch at the other end puts untagged frames in another VLAN, not when the two agree', () => {
+    network().addDevice({
+      type: 'Switch',
+      templateId: 'tpl-switch',
+      label: 'SW-2',
+      ip: '',
+      subnet: '',
+      gateway: '',
+      position: { x: 0, y: 0 },
+      ports: [
+        { id: 1, enabled: true, portType: 'trunk' },
+        { id: 2, enabled: true, portType: 'access', vlan: 10 },
+      ],
+    });
+    expect(say('connect SW-1 to SW-2')).toEqual(['connected SW-1 (port 3) ↔ SW-2 (port 1)']);
+    say('interface 3 trunk all on SW-1');
+
+    expect(say('interface 3 native 99 on SW-1')).toEqual([
+      'port 3 on SW-1: native VLAN is now 99',
+      '  warning: port 1 on SW-2, at the other end, puts untagged frames in VLAN 1: they change VLAN on this cable',
+    ]);
+    expect(say('interface 1 native 99 on SW-2')).toEqual(['port 1 on SW-2: native VLAN is now 99']);
+    expect(say('interface 1 native none on SW-2')).toEqual([
+      'port 1 on SW-2: native VLAN is now 1 (the default)',
+      '  warning: port 3 on SW-1, at the other end, puts untagged frames in VLAN 99: they change VLAN on this cable',
+    ]);
+  });
+
+  it('warns when the router at the other end has a sub-interface for that VLAN', () => {
+    expect(say('interface 24 native 10 on SW-1')).toEqual([
+      'port 24 on SW-1: native VLAN is now 10',
+      '  warning: VLAN 10 now reaches R-1 untagged, on the address of port 1: sub-interface 1.10 no longer gets it',
+    ]);
   });
 
   it('is lost with the trunk: an access port keeps no native VLAN', () => {
