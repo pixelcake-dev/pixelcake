@@ -52,6 +52,9 @@ export const common: Dictionary['common'] = {
     port: (id: number) => `Port ${id}`,
     portNamed: (id: number, name: string) => `Port ${id} “${name}”`,
     portInSentence: (id: number) => `port ${id}`,
+    /** A sub-interface of a router or firewall port: VLAN 10 on port 1 is `Port 1.10` */
+    sub: (id: number, vlan: number) => `Port ${id}.${vlan}`,
+    subInSentence: (id: number, vlan: number) => `port ${id}.${vlan}`,
     card: (name: string) => `Card ${name}`,
     cardInSentence: (name: string) => `card ${name}`,
   },

@@ -30,6 +30,7 @@ import {
   flowHint,
   flowName,
   groupBySource,
+  answerIcmp,
   summarizeAnswer,
   type AnswerLeg,
   type ImpactGroup,
@@ -213,6 +214,7 @@ const PresentationPanel = () => {
       ? summarizeAnswer(answer, flow, labelOf(sourceId), labelOf(targetId))
       : null;
   const legs = answer ? answerLegs(answer) : [];
+  const icmp = answer ? answerIcmp(answer, labelOf) : null;
   const comparison = answer && intactAnswer ? compareWithIntact(answer, intactAnswer, labelOf) : null;
   const ToneIcon = summary ? TONE_ICONS[summary.tone] : null;
   const failureCount = failedDevices.length + failedConnections.length;
@@ -460,6 +462,24 @@ const PresentationPanel = () => {
                   <LegSteps leg={leg} reached={reached} />
                 </div>
               )
+            )}
+
+            {/* The router that dropped the packet answers the sender: its message, and the way it goes back */}
+            {icmp && (
+              <div className="presentation-leg presentation-icmp" data-testid="presentation-icmp">
+                <h5>{icmp.title}</h5>
+                <p className="presentation-small">{icmp.route}</p>
+                <LegSteps
+                  leg={{ title: icmp.title, steps: icmp.steps, retracesPrevious: false }}
+                  reached={reached}
+                />
+                {icmp.stop && (
+                  <>
+                    <p className="presentation-small">{icmp.stop.text}</p>
+                    <p className="presentation-reason">{icmp.stop.reason}</p>
+                  </>
+                )}
+              </div>
             )}
 
             {answer.notes.length > 0 && (

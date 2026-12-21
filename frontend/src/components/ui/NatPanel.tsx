@@ -7,6 +7,17 @@ import { useT, type Dictionary } from '@/i18n';
 import { Rich } from '@/i18n/Rich';
 import type { Port, PortForward } from '@/types';
 
+/** An interface of the form that can do NAT or publish its address: a port, or a sub-interface of one */
+interface NatRow {
+  key: string;
+  portId: number;
+  /** Set for a sub-interface */
+  vlan?: number;
+  name: string;
+  ip?: string;
+  nat: boolean;
+}
+
 interface NatPanelProps {
   /** The ports of the device as in the form: which do NAT, which have an address */
   ports: Port[];
@@ -33,7 +44,22 @@ function portName(port: Port, t: Dictionary): string {
   return port.name ? interfaces.portNamed(port.id, port.name) : interfaces.port(port.id);
 }
 
-const hasAddress = (port: Port): boolean => Boolean(port.ip && isValidIP(port.ip));
+const hasAddress = (row: Pick<NatRow, 'ip'>): boolean => Boolean(row.ip && isValidIP(row.ip));
+
+/** Each port, followed by its sub-interfaces */
+function natRows(ports: Port[], t: Dictionary): NatRow[] {
+  return ports.flatMap((port) => [
+    { key: `${port.id}`, portId: port.id, name: portName(port, t), ip: port.ip, nat: Boolean(port.nat) },
+    ...(port.subinterfaces ?? []).map((sub) => ({
+      key: `${port.id}.${sub.vlan}`,
+      portId: port.id,
+      vlan: sub.vlan,
+      name: t.common.interfaces.sub(port.id, sub.vlan),
+      ip: sub.ip,
+      nat: Boolean(sub.nat),
+    })),
+  ]);
+}
 
 const cell =
   'w-full px-2 py-1 text-sm bg-[var(--bg-canvas)] border border-[var(--border-color)] rounded ' +
@@ -70,17 +96,30 @@ const NatPanel: React.FC<NatPanelProps> = ({
     [next[index], next[target]] = [next[target], next[index]];
     onChange(next);
   };
-  const setNat = (id: number, nat: boolean) => {
-    onPortsChange(ports.map((port) => (port.id === id ? { ...port, nat } : port)));
+  const setNat = (row: NatRow, nat: boolean) => {
+    onPortsChange(
+      ports.map((port) => {
+        if (port.id !== row.portId) return port;
+        if (row.vlan === undefined) return { ...port, nat };
+        return {
+          ...port,
+          subinterfaces: port.subinterfaces?.map((sub) => (sub.vlan === row.vlan ? { ...sub, nat } : sub)),
+        };
+      })
+    );
   };
 
-  const natPorts = ports.filter((port) => port.nat);
-  // A forward publishes the address of a port: only a port that has one can
-  const publishing = ports.filter(hasAddress);
-  const firstPort = (natPorts.find(hasAddress) ?? publishing[0])?.id;
-  // NAT gives the address of the port: the ports that have one are listed,
+  const rows = natRows(ports, t);
+  const natPorts = rows.filter((row) => row.nat);
+  // A forward publishes the address of a port or of a sub-interface: only one that has an address can
+  const publishing = rows.filter(hasAddress);
+  const first = natPorts.find(hasAddress) ?? publishing[0];
+  // NAT gives the address of the interface: those that have one are listed,
   // and one that has NAT on without an address, so that it can be put right
-  const listed = ports.filter((port) => hasAddress(port) || port.nat);
+  const listed = rows.filter((row) => hasAddress(row) || row.nat);
+  /** What the picker of a forward holds: `1` for a port, `1.10` for its sub-interface */
+  const pickerValue = (forward: PortForward) =>
+    forward.vlan === undefined ? `${forward.port}` : `${forward.port}.${forward.vlan}`;
 
   return (
     <div className="flex flex-col gap-4 text-sm">
@@ -102,22 +141,29 @@ const NatPanel: React.FC<NatPanelProps> = ({
             )}
             <ul className="flex flex-col gap-1">
               {listed.map((port) => {
-                // The name of the port is the label of its tick, wherever the sentence puts it
+                // The name of the interface is the label of its tick, wherever the sentence puts it
                 const name = () => (
-                  <label htmlFor={`nat-port-${port.id}`} className="cursor-pointer">
-                    {portName(port, t)}
+                  <label htmlFor={`nat-port-${port.key}`} className="cursor-pointer">
+                    {port.name}
                   </label>
                 );
                 const address = () => <code className="font-mono">{port.ip}</code>;
                 return (
-                  <li key={port.id} className="flex items-center gap-2">
+                  <li
+                    key={port.key}
+                    className={`flex items-center gap-2 ${port.vlan === undefined ? '' : 'pl-6'}`}
+                  >
                     <input
                       type="checkbox"
-                      id={`nat-port-${port.id}`}
-                      aria-label={t.nat.ports.natOn(port.id)}
+                      id={`nat-port-${port.key}`}
+                      aria-label={
+                        port.vlan === undefined
+                          ? t.nat.ports.natOn(port.portId)
+                          : t.nat.ports.natOnSub(port.portId, port.vlan)
+                      }
                       className="w-4 h-4 shrink-0 cursor-pointer"
-                      checked={Boolean(port.nat)}
-                      onChange={(e) => setNat(port.id, e.target.checked)}
+                      checked={port.nat}
+                      onChange={(e) => setNat(port, e.target.checked)}
                     />
                     <span className={port.nat ? '' : 'text-[var(--text-color-light)]'}>
                       {!port.nat && (
@@ -141,7 +187,7 @@ const NatPanel: React.FC<NatPanelProps> = ({
                               ),
                             }}
                           />{' '}
-                          <button type="button" className={link} onClick={() => onOpenPort(port.id)}>
+                          <button type="button" className={link} onClick={() => onOpenPort(port.portId)}>
                             {t.nat.ports.giveAddress}
                           </button>
                         </>
@@ -151,7 +197,7 @@ const NatPanel: React.FC<NatPanelProps> = ({
                 );
               })}
             </ul>
-            {listed.length < ports.length && (
+            {listed.length < rows.length && (
               <p className="text-xs text-[var(--text-color-light)] mt-2">
                 <Rich
                   text={t.nat.ports.onlyAddressed}
@@ -201,7 +247,9 @@ const NatPanel: React.FC<NatPanelProps> = ({
               {forwards.map((forward, index) => {
                 const n = index + 1;
                 const problem = forwardProblemText(forward, ports);
-                const known = publishing.some((port) => port.id === forward.port);
+                const known = publishing.some(
+                  (row) => row.portId === forward.port && row.vlan === forward.vlan
+                );
                 return (
                   <React.Fragment key={forward.id}>
                     <tr className={forward.enabled === false ? 'opacity-60' : ''}>
@@ -228,17 +276,20 @@ const NatPanel: React.FC<NatPanelProps> = ({
                         <select
                           aria-label={t.nat.forwards.portOf(n)}
                           className={cell}
-                          value={forward.port}
-                          onChange={(e) => update(forward.id, { port: Number(e.target.value) })}
+                          value={pickerValue(forward)}
+                          onChange={(e) => {
+                            const [port, vlan] = e.target.value.split('.').map(Number);
+                            update(forward.id, { port, vlan: Number.isNaN(vlan) ? undefined : vlan });
+                          }}
                         >
                           {!known && (
-                            <option value={forward.port}>
-                              {t.nat.forwards.portWithoutAddress(forward.port)}
+                            <option value={pickerValue(forward)}>
+                              {t.nat.forwards.portWithoutAddress(pickerValue(forward))}
                             </option>
                           )}
-                          {publishing.map((port) => (
-                            <option key={port.id} value={port.id}>
-                              {portName(port, t)} ({port.ip})
+                          {publishing.map((row) => (
+                            <option key={row.key} value={row.key}>
+                              {row.name} ({row.ip})
                             </option>
                           ))}
                         </select>
@@ -312,19 +363,25 @@ const NatPanel: React.FC<NatPanelProps> = ({
         <Button
           variant="secondary"
           size="sm"
-          disabled={firstPort === undefined}
+          disabled={first === undefined}
           onClick={() =>
-            firstPort !== undefined &&
+            first !== undefined &&
             onChange([
               ...forwards,
-              { id: nextForwardId(forwards), service: 'web', port: firstPort, to: '' },
+              {
+                id: nextForwardId(forwards),
+                service: 'web',
+                port: first.portId,
+                ...(first.vlan === undefined ? {} : { vlan: first.vlan }),
+                to: '',
+              },
             ])
           }
         >
           <Plus size={14} />
           {t.nat.forwards.add}
         </Button>
-        {firstPort === undefined && (
+        {first === undefined && (
           <p className="text-xs text-[var(--text-color-light)] mt-1">
             {t.nat.forwards.nothingToPublish}
           </p>

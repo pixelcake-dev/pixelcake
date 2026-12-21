@@ -7,7 +7,9 @@
  * wrote them.
  */
 
-import { sameWay } from '@/engine';
+import { icmpArrived, sameWay } from '@/engine';
+import type { IcmpKind } from '@/engine';
+import { icmpStart } from '@/utils/errorTrip';
 import type { FlowResult, ImpactReport, ImpactedFlow } from '@/engine';
 import type { PresentationFlow, PresentationRoute } from '@/store/presentationStore';
 import { getT, type Dictionary } from '@/i18n';
@@ -107,6 +109,62 @@ export function answerLegs(answer: FlowResult): AnswerLeg[] {
       return step;
     }),
   }));
+}
+
+/** The ICMP error a router sent back about the packet that was dropped, as a block of the answer */
+export interface AnswerIcmp {
+  /** `Error message: network unreachable` */
+  title: string;
+  kind: IcmpKind;
+  /** `From R-1 (192.168.10.1) to PC-1` */
+  route: string;
+  /** The devices the error goes through, from the router; each is tied to its position in the animation */
+  steps: AnswerStep[];
+  /** True when the error gets back to the sender */
+  arrived: boolean;
+  /** When it does not get back: what is said about it, then the engine's reason (English) */
+  stop?: { text: string; reason: string };
+}
+
+/**
+ * The error message of an answer that failed with one: who sent it, the way
+ * it goes back with its steps (positions follow the animation, see
+ * `flowAnimation`), and why it does not arrive when it does not. Null when
+ * the answer has no error. `labelOf` names a device by its id.
+ */
+export function answerIcmp(answer: FlowResult, labelOf: (deviceId: string) => string): AnswerIcmp | null {
+  const { icmp } = answer;
+  const start = icmpStart(answer);
+  if (!icmp || start === null) return null;
+  const words = getT().presentation.icmp;
+  const { hops } = icmp.trace;
+  const sender = labelOf(icmp.toId);
+  const arrived = icmpArrived(icmp);
+  return {
+    title: words.title(icmp.kind),
+    kind: icmp.kind,
+    route: words.route(hops[0]?.label ?? labelOf(icmp.deviceId), icmp.address, sender),
+    steps: hops.map((hop, index) => {
+      const step: AnswerStep = {
+        animationIndex: start + index,
+        deviceId: hop.deviceId,
+        label: hop.label,
+        deviceType: hop.deviceType,
+        status: hop.status,
+      };
+      if (hop.note && hop.status !== 'blocked') step.note = hop.note;
+      return step;
+    }),
+    arrived,
+    ...(arrived
+      ? {}
+      : {
+          stop: {
+            text: words.notArrived(sender),
+            reason: icmp.trace.failureReason ?? answer.failureReason ?? 'unknown reason',
+          },
+        }),
+  };
 }
 
 /** True when `leg` arrives, through the devices of `previous` in reverse order */

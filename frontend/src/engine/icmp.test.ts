@@ -10,7 +10,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { device, host, link, nic, port, route, rule, switchWith, topo } from '@/test/networkFixtures';
+import { device, forward, host, link, nic, port, route, rule, switchWith, topo } from '@/test/networkFixtures';
 import type { NetworkDevice } from '@/types';
 import { withFailures } from './failures';
 import { planAndEvaluateFlow } from './flows';
@@ -93,6 +93,18 @@ describe('who sends an ICMP error', () => {
     const down = traceRoute('pc1', 'pc2', withFailures(routed(), { devices: ['sw1'], connections: [] }));
     expect(down.failureReason).toBe('SW-1 is down');
     expect(down.icmpFrom?.kind).toBe('net-unreachable');
+  });
+
+  it('a router whose way out has no cable at all: network unreachable, as for a cut one', () => {
+    // SW-1 went into port 3 of R2 by mistake: port 2, the one of PC-2's network, has nothing plugged in
+    const t = routed();
+    t.connections = [
+      ...t.connections.filter(connection => connection.id !== 'r2--sw1' && connection.id !== 'r2--pc3'),
+      link('r2', 'sw1', { sourcePort: 3, targetPort: 1 }),
+    ];
+    const result = traceRoute('pc1', 'pc2', t);
+    expect(result.failureReason).toBe('port 2 on R2 has no cable attached');
+    expect(result.icmpFrom).toEqual({ kind: 'net-unreachable', deviceId: 'r2', address: '10.0.0.2' });
   });
 
   it('a router that cannot get the packet across its network: host unreachable', () => {
@@ -452,7 +464,84 @@ function edge(
   );
 }
 
+/**
+ * Client ─ R-ISP ─ Internet ─ FW ─ R-in ─ Server: FW translates (NAT on port
+ * 1) and publishes the server at 203.0.113.2 (a port forward of everything
+ * to 10.0.1.10). Without the Internet symbol, R-ISP is cabled straight to FW.
+ *
+ *   198.51.100.0/24 | 203.0.113.0/24 | 10.0.0.0/24 | 10.0.1.0/24
+ */
+function published(
+  options: { internet?: boolean; fw?: Partial<NetworkDevice>; isp?: Partial<NetworkDevice> } = {}
+): Topology {
+  const { internet = true } = options;
+  const wan = internet
+    ? [link('isp', 'internet', { sourcePort: 2 }), link('internet', 'fw', { targetPort: 1 })]
+    : [link('isp', 'fw', { sourcePort: 2, targetPort: 1 })];
+  return topo(
+    [
+      host('client', '198.51.100.10', '198.51.100.1', { label: 'Client' }),
+      device({
+        id: 'isp',
+        label: 'R-ISP',
+        type: 'Router',
+        ports: [port(1, { ip: '198.51.100.1' }), port(2, { ip: '203.0.113.1' })],
+        ...options.isp,
+      }),
+      ...(internet ? [device({ id: 'internet', label: 'Internet', type: 'Cloud' })] : []),
+      device({
+        id: 'fw',
+        label: 'FW',
+        type: 'Router',
+        gateway: '203.0.113.1',
+        routes: [route('10.0.1.0/24', '10.0.0.2')],
+        ports: [port(1, { ip: '203.0.113.2', nat: true }), port(2, { ip: '10.0.0.1' })],
+        portForwards: [forward('any', 1, '10.0.1.10')],
+        ...options.fw,
+      }),
+      device({
+        id: 'rin',
+        label: 'R-in',
+        type: 'Router',
+        gateway: '10.0.0.1',
+        ports: [port(1, { ip: '10.0.0.2' }), port(2, { ip: '10.0.1.1' })],
+      }),
+      host('srv', '10.0.1.10', '10.0.1.1', { label: 'Server', type: 'Server' }),
+    ],
+    [
+      link('client', 'isp', { sourceNic: 'nic-1', targetPort: 1 }),
+      ...wan,
+      link('fw', 'rin', { sourcePort: 2, targetPort: 1 }),
+      link('rin', 'srv', { sourcePort: 2, targetNic: 'nic-1' }),
+    ]
+  );
+}
+
+/** A ping from the client to the server, at the address FW publishes it at */
+const pingPublished = (t: Topology) => planAndEvaluateFlow('ping', 'client', 'srv', t, { targetIp: '203.0.113.2' });
+
 describe('NAT on the way of the error', () => {
+  it('from a router behind a port forward, is translated by the device that forwards', () => {
+    const t = cut(published(), 'rin--srv');
+    const flow = pingPublished(t);
+    expect(flow.failureReason).toBe('request: link R-in–Server is down');
+    // the error is sent from R-in's own address…
+    expect(flow.icmp).toMatchObject({ kind: 'net-unreachable', deviceId: 'rin', address: '10.0.0.2', leg: 0 });
+    const trip = flow.icmp?.trace;
+    expect(trip?.verdict).toBe('success');
+    expect(ids(trip)).toEqual(['rin', 'fw', 'internet', 'isp', 'client']);
+    // …and leaves FW with the address FW publishes the server at
+    expect(trip?.hops[1].note).toContain('NAT: source 10.0.0.2 → 203.0.113.2 (ICMP error about a translated flow)');
+    expect(trip?.seenSourceIp).toBe('203.0.113.2');
+    // the client sees it come from there, as a real host does
+    expect(senderView(flow, t)).toEqual({
+      kind: 'icmp',
+      icmp: 'net-unreachable',
+      deviceId: 'rin',
+      address: '203.0.113.2',
+    });
+  });
+
   it('translates it back to the sender behind it', () => {
     const t = edge();
     const flow = planAndEvaluateFlow('ping', 'pc1', 'srv', t);
@@ -463,6 +552,8 @@ describe('NAT on the way of the error', () => {
     expect(trip?.verdict).toBe('success');
     expect(ids(trip)).toEqual(['isp', 'internet', 'edge', 'pc1']);
     expect(trip?.hops[2].note).toContain('NAT: destination 203.0.113.2 → 192.168.1.10 (reply to a translated flow)');
+    // (going in, its source stays the router's own)
+    expect(trip?.seenSourceIp).toBeUndefined();
     expect(senderView(flow, t)).toEqual({
       kind: 'icmp',
       icmp: 'net-unreachable',
@@ -482,6 +573,45 @@ describe('NAT on the way of the error', () => {
     expect(flow.icmp).toMatchObject({ kind: 'host-unreachable', deviceId: 'edge', address: '192.168.1.1' });
     expect(flow.icmp?.trace.targetIp).toBe('192.168.1.10');
     expect(ids(flow.icmp?.trace)).toEqual(['edge', 'pc1']);
+  });
+});
+
+describe('the error about a dropped reply, through a port forward', () => {
+  it('from the device that forwards goes to the server, the source it saw before its own NAT', () => {
+    // FW's gateway is an address nobody has: the reply is dropped at FW, already translated
+    const t = published({ internet: false, fw: { gateway: '203.0.113.9' } });
+    const flow = pingPublished(t);
+    expect(flow.failureReason).toBe(
+      'reply: FW uses gateway 203.0.113.9, but R-ISP port 2 on its network is 203.0.113.1'
+    );
+    expect(flow.icmp).toMatchObject({ kind: 'host-unreachable', deviceId: 'fw', address: '10.0.0.1', leg: 1, toId: 'srv' });
+    expect(flow.icmp?.trace.targetIp).toBe('10.0.1.10');
+    expect(flow.icmp?.trace.verdict).toBe('success');
+    expect(icmpAnimation(flow).path).toEqual(['fw', 'rin', 'srv']);
+    expect(senderView(flow, t)).toEqual({ kind: 'timeout' });
+  });
+
+  it('from a router beyond it is sent on to the server by the device that forwards', () => {
+    // R-ISP's network on the client's side is a /30 that does not hold the client: no way back
+    const isp = { ports: [port(1, { ip: '198.51.100.1', subnet: '255.255.255.252' }), port(2, { ip: '203.0.113.1' })] };
+    const t = published({ isp });
+    const flow = pingPublished(t);
+    expect(flow.failureReason).toBe('reply: R-ISP has no route to 198.51.100.10');
+    expect(flow.icmp).toMatchObject({ kind: 'net-unreachable', deviceId: 'isp', address: '203.0.113.1', leg: 1, toId: 'srv' });
+    const trip = flow.icmp?.trace;
+    expect(trip?.verdict).toBe('success');
+    expect(ids(trip)).toEqual(['isp', 'internet', 'fw', 'rin', 'srv']);
+    expect(trip?.hops[2].note).toContain('NAT: destination 203.0.113.2 → 10.0.1.10 (reply to a translated flow)');
+  });
+
+  it('has come back only where its way ends at the device it is for', () => {
+    const t = cut(routed(), 'sw1--pc2');
+    const flow = planAndEvaluateFlow('ping', 'pc1', 'pc2', t);
+    expect(senderView(flow, t).kind).toBe('icmp');
+    // a way delivered short of the sender, at a device that took the address for its own
+    const icmp = flow.icmp!;
+    const short = { ...flow, icmp: { ...icmp, trace: { ...icmp.trace, hops: icmp.trace.hops.slice(0, -1) } } };
+    expect(senderView(short, t)).toEqual({ kind: 'timeout' });
   });
 });
 
@@ -530,6 +660,27 @@ describe('what the sender of a ping sees', () => {
     expect(senderView(planAndEvaluateFlow('ping', 'pc2', 'pc1', t), t)).toEqual({ kind: 'local' });
     // a router pinging with no route of its own
     expect(senderView(planAndEvaluateFlow('ping', 'r1', 'pc2', chain()), chain())).toEqual({ kind: 'local' });
+  });
+
+  it('nothing to add where the router it hands the packet to refuses it at its interface, as when that router is down', () => {
+    // PC-1 is cabled straight into port 1 of R1, which is switched off
+    const t = routed({ r1: { ports: [port(1, { ip: '192.168.10.1', enabled: false }), port(2, { ip: '10.0.0.1' })] } });
+    const flow = planAndEvaluateFlow('ping', 'pc1', 'pc2', t);
+    expect(flow.failureReason).toBe('request: port 1 on R1 is disabled');
+    expect(flow.icmp).toBeUndefined();
+    expect(senderView(flow, t)).toEqual({ kind: 'local' });
+    expect(droppedAtHome(flow.legs[0].trace, t)).toBe(true);
+
+    const down = withFailures(routed(), { devices: ['r1'], connections: [] });
+    expect(senderView(planAndEvaluateFlow('ping', 'pc1', 'pc2', down), down)).toEqual({ kind: 'local' });
+  });
+
+  it('a router further on that refuses the packet at its interface: the router before says so', () => {
+    // R1 hands it to R2, whose port 1 is switched off: R1's way out is down
+    const t = routed({ r2: { ports: [port(1, { ip: '10.0.0.2', enabled: false }), port(2, { ip: '192.168.30.1' }), port(3)] } });
+    const flow = planAndEvaluateFlow('ping', 'pc1', 'pc2', t);
+    expect(flow.failureReason).toBe('request: port 1 on R2 is disabled');
+    expect(senderView(flow, t)).toEqual({ kind: 'icmp', icmp: 'net-unreachable', deviceId: 'r1', address: '192.168.10.1' });
   });
 
   it('nothing to add for an error of the question itself', () => {

@@ -18,6 +18,8 @@ export const nat: Dictionary['nat'] = {
     goToPorts: 'Go to the “Ports” tab',
     noneDoesNat: 'No port does NAT. Tick the port that leads out to the Internet.',
     natOn: (id: number) => `NAT on port ${id}`,
+    /** The tick of a sub-interface: `NAT on port 1.10` */
+    natOnSub: (id: number, vlan: number) => `NAT on port ${id}.${vlan}`,
     /** Drawn with Rich: <port/> is the name of the port, <address/> its address */
     translates: '<port/>: traffic that leaves through it takes the address <address/>',
     /** Drawn with Rich, and followed by the button `giveAddress` */
@@ -45,7 +47,7 @@ export const nat: Dictionary['nat'] = {
     serviceOf: (n: number) => `Service of port forward ${n}`,
     portOf: (n: number) => `Arrival port of port forward ${n}`,
     /** In the list of ports, the port of a forward that has lost its address */
-    portWithoutAddress: (id: number) => `Port ${id} (no address)`,
+    portWithoutAddress: (id: number | string) => `Port ${id} (no address)`,
     insideAddressOf: (n: number) => `Inside address of port forward ${n}`,
     enabledOf: (n: number) => `Port forward ${n} enabled`,
     moveUp: 'Move up',
@@ -71,8 +73,12 @@ export const nat: Dictionary['nat'] = {
 
   /** What is wrong with a forward as typed: under its row, and after “Port forward 2: ” on saving */
   problems: {
-    portWithoutAddress: (id: number) =>
+    portWithoutAddress: (id: number | string) =>
       `port ${id} has no address to publish: give it one in the “Ports” tab`,
-    ownAddress: (address: string, id: number) => `${address} is the address of port ${id} itself`,
+    /** A forward that names a VLAN of a port which has no sub-interface for it */
+    noSubinterface: (id: number, vlan: number) =>
+      `port ${id} has no sub-interface ${id}.${vlan}: add it in the “Ports” tab`,
+    ownAddress: (address: string, id: number | string) =>
+      `${address} is the address of port ${id} itself`,
   },
 };

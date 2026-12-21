@@ -190,6 +190,23 @@ export const presentation: Dictionary['presentation'] = {
     engineNotes: 'Engine notes',
   },
 
+  /** The ICMP error a router sent back about a packet it dropped, shown after the way of the exchange */
+  icmp: {
+    /** The title of the block: what the sender is told */
+    title: (kind: 'net-unreachable' | 'host-unreachable' | 'time-exceeded') =>
+      `Error message: ${
+        kind === 'net-unreachable'
+          ? 'network unreachable'
+          : kind === 'host-unreachable'
+            ? 'host unreachable'
+            : 'time exceeded'
+      }`,
+    /** Who sends it, from which address, and to whom */
+    route: (device: string, address: string, to: string) => `From ${device} (${address}) to ${to}`,
+    /** The error was sent and did not get back: the reason follows, as the engine wrote it */
+    notArrived: (to: string) => `The error message does not reach ${to}.`,
+  },
+
   /** The small menu a click on a device or on a cable opens */
   menu: {
     startHere: 'Start here',

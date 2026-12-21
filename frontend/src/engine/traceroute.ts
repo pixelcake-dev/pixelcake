@@ -39,7 +39,7 @@ import type { Topology, TraceResult, Verdict } from './types';
 import { devicesById, isInternetLike } from './topology';
 import { traceRoute } from './trace';
 import { planAndEvaluateFlow } from './flows';
-import { droppedAtHome, icmpTrip } from './icmp';
+import { droppedAtHome, icmpArrived, icmpTrip } from './icmp';
 import { END_DEVICE_MS, pathMs, roundTripMs } from './latency';
 import { withOwnMemo } from './memo';
 
@@ -57,7 +57,11 @@ export interface TracerouteHop {
    * internet:    an Internet or Cloud symbol, the routers of the providers
    */
   kind: 'router' | 'destination' | 'silent' | 'internet';
-  /** Who answered (router: from the interface the probe came in by) */
+  /**
+   * Who answered, and from where the sender sees the answer come: a router
+   * from the interface the probe came in by, unless a NAT device on the way
+   * back gave the answer its own address (a router behind a port forward)
+   */
   deviceId?: string;
   address?: string;
   /** Round trip of the probe that got this answer, in ms */
@@ -160,9 +164,11 @@ function probe(
   const answer = (sent: TraceResult, mark?: TracerouteHop['mark']): Omit<TracerouteHop, 'ttl'> => {
     const origin = sent.icmpFrom;
     const back = icmpTrip(sent, sourceId, topo);
-    if (!origin || back?.verdict !== 'success') return { kind: 'silent' };
+    if (!origin || !back || !icmpArrived({ trace: back, toId: sourceId })) return { kind: 'silent' };
     const ms = pathMs(upTo(sent, origin.deviceId), topo) + pathMs(back, topo) + END_DEVICE_MS;
-    return { kind: 'router', deviceId: origin.deviceId, address: origin.address, ms, ...(mark ? { mark } : {}) };
+    // (where the sender sees the answer come from: a NAT device on the way may have translated it)
+    const address = back.seenSourceIp ?? origin.address;
+    return { kind: 'router', deviceId: origin.deviceId, address, ms, ...(mark ? { mark } : {}) };
   };
 
   /** How many times each router answered, and in which order */
@@ -192,13 +198,15 @@ function probe(
     if (hops.length >= TRACEROUTE_MAX_HOPS) break;
 
     const origin = sent.icmpFrom;
-    if (origin?.kind === 'time-exceeded') {
-      // Its time to live ran out at a router
+    if (sent.ttlExpired) {
+      // Its time to live ran out at a router (the router that sent it, when
+      // it came back to it round a loop)
       add(answer(sent));
-      const seen = (times.get(origin.deviceId) ?? 0) + 1;
-      times.set(origin.deviceId, seen);
-      routers.push(origin.deviceId);
-      if (seen === 2 && loopStart === undefined) loopStart = routers.indexOf(origin.deviceId);
+      const at = last.deviceId;
+      const seen = (times.get(at) ?? 0) + 1;
+      times.set(at, seen);
+      routers.push(at);
+      if (seen === 2 && loopStart === undefined) loopStart = routers.indexOf(at);
       if (loopStart !== undefined && routers.slice(loopStart).every(id => (times.get(id) ?? 0) >= 2)) break;
       continue;
     }

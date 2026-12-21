@@ -81,6 +81,20 @@ export interface TraceResult {
    * Internet refusing a private address, a storm, a drop before any router).
    */
   icmpFrom?: IcmpOrigin;
+  /**
+   * Set when the sender's own step ended at a router that refused the frame
+   * at its own interface (a port switched off, no sub-interface for the VLAN
+   * of the frame or one switched off, no address for untagged traffic): the
+   * router never took the packet, as if it were down, and the sender finds
+   * out by itself (see droppedAtHome in ./icmp)
+   */
+  refusedAtInterface?: boolean;
+  /**
+   * Set on a probe of traceroute dropped because its time to live ran out
+   * (see TraceOptions.ttl in ./trace): the drop is the probe's own, the
+   * packet itself would have gone on
+   */
+  ttlExpired?: boolean;
 }
 
 /**

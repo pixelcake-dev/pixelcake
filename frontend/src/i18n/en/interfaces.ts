@@ -78,6 +78,9 @@ export const interfaces: Dictionary['interfaces'] = {
       typedList: (vlans: readonly string[]) =>
         vlans.length === 1 ? `VLAN ${vlans[0]}` : `VLANs ${vlans.join(', ')}`,
     },
+    nativeVlan: 'Native VLAN',
+    nativeVlanHint:
+      'The VLAN whose frames cross the trunk without a tag. Empty: VLAN 1. The switch at the other end of the cable must use the same one, or its frames change VLAN.',
     poe: 'PoE enabled (Power over Ethernet)',
 
     /** A router, a firewall: the address of the port, what leaves by it */
@@ -98,6 +101,31 @@ export const interfaces: Dictionary['interfaces'] = {
     ips: 'IPS/IDS enabled (intrusion prevention/detection)',
     ipsHint: 'For documentation only: the engine does not simulate it.',
     notesPlaceholder: 'e.g. Uplink to core switch, server VLAN 10…',
+  },
+
+  /** The sub-interfaces of a router or firewall port (a router on a stick), in the window of the port */
+  sub: {
+    title: 'Sub-interfaces',
+    intro:
+      'One for each VLAN the port serves, for a router that reaches several VLANs through one cable (router on a stick). ' +
+      'Frames tagged with a VLAN reach its sub-interface; untagged frames belong to the address of the port itself. ' +
+      'The switch at the other end needs a trunk that carries these VLANs.',
+    none: 'No sub-interfaces: the port serves its own network only.',
+    add: 'Add a sub-interface',
+    /** What a sub-interface is called: `Port 1.10` */
+    heading: (id: number, vlan: string) => (vlan ? `Port ${id}.${vlan}` : `Port ${id}, new sub-interface`),
+    remove: (name: string) => `Remove ${name}`,
+    vlan: 'VLAN number',
+    vlanHint: 'A number from 1 to 4094, the same on the trunk of the switch.',
+    enabled: 'Sub-interface enabled',
+    notesPlaceholder: 'e.g. Offices, VLAN 10…',
+    /** Under the gateway that the DHCP server of the sub-interface hands out */
+    dhcpGatewayHint: 'Empty: the address of this sub-interface.',
+    natWithoutAddress: 'The sub-interface has no address: until it has one, NAT translates nothing.',
+    portDisabled: 'The port is disabled: its sub-interfaces are off too.',
+    /** Under the address of a port that has sub-interfaces */
+    untaggedHint:
+      'The port has sub-interfaces: this address is for untagged traffic. Leave it empty if the cable carries only tagged frames.',
   },
 
   /** The grid of the ports */
@@ -129,6 +157,8 @@ export const interfaces: Dictionary['interfaces'] = {
     },
     /** The sub-interfaces of a router or firewall port, in a few words: `3 sub-interfaces` */
     subinterfaces: (count: number) => (count === 1 ? '1 sub-interface' : `${amount(count)} sub-interfaces`),
+    /** In the column of the cable, on the line of a sub-interface: it uses the cable of its port */
+    viaPort: (id: number) => `tagged, on the cable of port ${id}`,
     columns: {
       port: 'Port',
       address: 'Address',

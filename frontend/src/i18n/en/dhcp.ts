@@ -8,12 +8,13 @@ const amount = (value: number) => formatCount('en', value);
 /** DHCP: the tab, the pool of a port or card, the labels of a lease */
 
 /** What a range is on: a port of a router or of a firewall, a card of a server */
-type Kind = 'port' | 'card';
+type Kind = 'port' | 'card' | `sub:${string}`;
 
-const unit = (kind: Kind) => (kind === 'port' ? 'port' : 'card');
+const unit = (kind: Kind) =>
+  kind.startsWith('sub:') ? `port ${kind.slice(4)}` : kind === 'port' ? 'port' : 'card';
 
 /** The tab of the window of the device where its ports, or its cards, are set */
-const tabOf = (kind: Kind) => (kind === 'port' ? common.deviceTabs.ports : common.deviceTabs.cards);
+const tabOf = (kind: Kind) => (kind === 'card' ? common.deviceTabs.cards : common.deviceTabs.ports);
 
 const example = (value: string) => `e.g. ${value}`;
 

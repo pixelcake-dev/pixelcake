@@ -16,6 +16,7 @@ import { useSimulationStore } from '@/store/simulationStore';
 import { planAndEvaluateFlow } from '@/engine';
 import { liveTopology } from '@/utils/liveTopology';
 import { flowOutcome } from '@/utils/answerOutcome';
+import { flowAnimation } from '@/utils/errorTrip';
 import { getT } from '@/i18n';
 import type { FlowModelType } from '@/types';
 
@@ -54,14 +55,17 @@ export function runFlowSimulation(
     toast.success(notices.loopback(device?.label ?? sourceId));
     return false;
   }
+  // (a flow that fails with an ICMP error goes on with the error's way back to the sender)
+  const animation = flowAnimation(result);
   const start = () =>
     useSimulationStore
       .getState()
       .startSimulation(
-        result.animationPath,
+        animation.path,
         flowModel,
-        result.animationLinks,
-        flowOutcome(result, flowModel)
+        animation.links,
+        flowOutcome(result, flowModel),
+        animation.icmpFrom
       );
 
   if (result.verdict === 'success') {
@@ -71,7 +75,7 @@ export function runFlowSimulation(
 
   // Failure: animate up to the drop point when there is a prefix to show;
   // a question that does not even leave says where it stops at once
-  const started = result.animationPath.length >= 2;
+  const started = animation.path.length >= 2;
   if (started) start();
   else useSimulationStore.getState().leaveAnswer(flowOutcome(result, flowModel));
   // (the reason is the engine's own, as it wrote it: in English in every language)

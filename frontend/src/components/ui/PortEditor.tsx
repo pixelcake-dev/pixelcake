@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { CheckField, FieldRow, SelectField, TextField } from '@/components/ui/compact';
 import { cellClass, hintClass, labelClass } from '@/components/ui/compactStyles';
 import DhcpPoolFields from '@/components/ui/DhcpPoolFields';
+import SubinterfaceEditor from '@/components/ui/SubinterfaceEditor';
 import { portSuggestedPool } from '@/utils/dhcpLabels';
 import {
   DEFAULT_PORT_SUBNET,
@@ -13,7 +14,7 @@ import {
 import { vlanLabel, vlanName, vlanShort } from '@/utils/vlanNames';
 import { useVlanNames } from '@/utils/useVlanNames';
 import { useT } from '@/i18n';
-import type { Port } from '@/types/network';
+import type { NetworkInterfaceCard, Port } from '@/types/network';
 
 interface PortEditorProps {
   /** The port as it is in the form of the window */
@@ -25,6 +26,11 @@ interface PortEditorProps {
   connectedTo?: string;
   /** What the DHCP server of the port gave out, in words, as the engine reads the form */
   poolStatus?: string;
+  /** Every port of the device as in the form, and its cards: a sub-interface is checked against them */
+  ports?: Port[];
+  nics?: NetworkInterfaceCard[];
+  /** What the DHCP server of an interface gave out, by interface key (`port:1.10`) */
+  poolStatusOf?: (interfaceKey: string) => string | undefined;
 }
 
 type PortType = NonNullable<Port['portType']>;
@@ -85,6 +91,42 @@ const VlanField: React.FC<{
 };
 
 /**
+ * The native VLAN of a trunk: the VLAN whose frames cross the cable without
+ * a tag. What is typed is kept as typed; the port takes it each time it reads
+ * as a VLAN. Empty, or 1, is the default (the port then has none of its own).
+ */
+const NativeVlanField: React.FC<{
+  nativeVlan: Port['nativeVlan'];
+  /** What is wrong with the value the port already has */
+  problem?: string;
+  onChange: (nativeVlan: Port['nativeVlan']) => void;
+}> = ({ nativeVlan, problem, onChange }) => {
+  const t = useT();
+  const say = t.interfaces.port;
+  const [text, setText] = useState(() => (nativeVlan === undefined ? '' : String(nativeVlan)));
+  const reading = readVlanText('access', text);
+  return (
+    <TextField
+      id="port-native-vlan"
+      label={say.nativeVlan}
+      mono
+      placeholder="1"
+      value={text}
+      error={reading.error ?? problem}
+      hint={say.nativeVlanHint}
+      span={2}
+      onChange={(e) => {
+        setText(e.target.value);
+        const read = readVlanText('access', e.target.value);
+        if (read.error) return;
+        // (VLAN 1 is what a trunk has when nothing is said: it is not kept as a setting)
+        onChange(typeof read.vlan === 'number' && read.vlan !== 1 ? read.vlan : undefined);
+      }}
+    />
+  );
+};
+
+/**
  * PortEditor
  * The settings of one port, laid out in rows of four: what every port has
  * (on or off, name, mode, speed), then what its device gives it: a VLAN and
@@ -93,7 +135,16 @@ const VlanField: React.FC<{
  * itself: each change goes to the form of the window, and what is wrong is
  * said under the field as it is typed.
  */
-const PortEditor: React.FC<PortEditorProps> = ({ port, deviceType, onChange, connectedTo, poolStatus }) => {
+const PortEditor: React.FC<PortEditorProps> = ({
+  port,
+  deviceType,
+  onChange,
+  connectedTo,
+  poolStatus,
+  ports,
+  nics,
+  poolStatusOf,
+}) => {
   const t = useT();
   const say = t.interfaces.port;
   const fields = t.interfaces.fields;
@@ -113,7 +164,8 @@ const PortEditor: React.FC<PortEditorProps> = ({ port, deviceType, onChange, con
     let vlan = port.vlan;
     if (portType === 'trunk' && typeof vlan === 'number') vlan = [vlan];
     if (portType === 'access' && Array.isArray(vlan)) vlan = vlan[0];
-    onChange({ portType, vlan });
+    // (the native VLAN is a matter of trunks: an access port keeps none)
+    onChange({ portType, vlan, ...(portType === 'access' ? { nativeVlan: undefined } : {}) });
   };
 
   return (
@@ -202,6 +254,14 @@ const PortEditor: React.FC<PortEditorProps> = ({ port, deviceType, onChange, con
             checked={port.poe === true}
             onChange={(poe) => onChange({ poe })}
           />
+          {mode === 'trunk' && (
+            <NativeVlanField
+              key={`${port.id}-native`}
+              nativeVlan={port.nativeVlan}
+              problem={problems.nativeVlan}
+              onChange={(nativeVlan) => onChange({ nativeVlan })}
+            />
+          )}
           {problems.vlan && (
             <span className="col-span-4 text-xs text-[var(--danger-color)]" role="alert">
               {problems.vlan}
@@ -255,7 +315,14 @@ const PortEditor: React.FC<PortEditorProps> = ({ port, deviceType, onChange, con
             checked={port.nat === true}
             onChange={(nat) => onChange({ nat })}
           />
-          <span className={`col-span-2 ${hintClass}`}>{say.addressHint(DEFAULT_PORT_SUBNET)}</span>
+          <span className={`col-span-2 ${hintClass}`}>
+            {say.addressHint(DEFAULT_PORT_SUBNET)}
+            {(port.subinterfaces?.length ?? 0) > 0 && (
+              <span className="block" data-testid="untagged-hint">
+                {t.interfaces.sub.untaggedHint}
+              </span>
+            )}
+          </span>
           <span className={`col-span-2 ${hintClass}`}>
             {say.natHint}
             {port.nat && !(port.ip ?? '').trim() && (
@@ -276,6 +343,17 @@ const PortEditor: React.FC<PortEditorProps> = ({ port, deviceType, onChange, con
           gatewayHint={say.dhcpGatewayHint}
           error={problems.pool}
           status={poolStatus}
+        />
+      )}
+
+      {addressed && (
+        <SubinterfaceEditor
+          deviceType={deviceType}
+          port={port}
+          ports={ports}
+          nics={nics}
+          onChange={(subinterfaces) => onChange({ subinterfaces })}
+          poolStatusOf={poolStatusOf}
         />
       )}
 

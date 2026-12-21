@@ -10,7 +10,9 @@ import { getT } from '@/i18n';
 
 /** Name of an interface inside a sentence: "porta 8" / "eth0" */
 export function interfaceShortLabel(iface: DeviceInterface): string {
-  return iface.kind === 'port' ? getT().common.interfaces.portInSentence(iface.port.id) : iface.label;
+  const say = getT().common.interfaces;
+  if (iface.kind === 'sub') return say.subInSentence(iface.port.id, iface.vlan);
+  return iface.kind === 'port' ? say.portInSentence(iface.port.id) : iface.label;
 }
 
 /**
@@ -21,6 +23,7 @@ export function interfaceShortLabel(iface: DeviceInterface): string {
  */
 export function interfaceOptionLabel(iface: DeviceInterface): string {
   const address = iface.ip ? ` (${iface.ip})` : '';
+  if (iface.kind === 'sub') return `${getT().common.interfaces.sub(iface.port.id, iface.vlan)}${address}`;
   if (iface.kind === 'port') {
     const name = iface.port.name ? ` — ${iface.port.name}` : '';
     return `${getT().common.interfaces.port(iface.port.id)}${name}${address}`;

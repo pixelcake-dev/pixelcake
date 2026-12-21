@@ -54,6 +54,10 @@ const CustomEdge = ({
   const isSimulationRunning = useSimulationStore((state) => state.isRunning);
   const currentConnectionId = useSimulationStore((state) => state.currentConnectionId);
   const currentHop = useSimulationStore((state) => state.currentHop);
+  // The ICMP error of a failed flow goes back as a packet of the colour of a failure
+  const isErrorPacket = useSimulationStore(
+    (state) => state.icmpFrom !== null && state.currentHop >= state.icmpFrom
+  );
   const currentEdgeDuration = useSimulationStore((state) => state.currentEdgeDuration);
   const flowModel = useSimulationStore((state) => state.flowModel);
   const isPacketReversed = useSimulationStore((state) => state.isPacketReversed);
@@ -204,7 +208,7 @@ const CustomEdge = ({
     currentEdgeDuration > 0 ? currentEdgeDuration : Math.max(edgeLength * 3, 400);
 
   // Get packet color based on flow model
-  const packetColor = FLOW_MODEL_COLORS[flowModel];
+  const packetColor = isErrorPacket ? FAILURE_COLOR : FLOW_MODEL_COLORS[flowModel];
 
   // Presentation mode: what sits on the cable (its label, the mark of a cut)
   // opens the menu of the cable, like the cable itself
@@ -234,6 +238,7 @@ const CustomEdge = ({
         <circle
           key={`${currentConnectionId}-${currentHop}`} // Remount per hop: the same edge can be traversed twice in a row on round trips
           r="8"
+          data-error={isErrorPacket ? 'true' : undefined}
           fill={packetColor}
           stroke="white"
           strokeWidth="2"

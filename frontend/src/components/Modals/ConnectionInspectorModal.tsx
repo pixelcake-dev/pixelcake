@@ -59,7 +59,8 @@ interface InterfaceSelectProps {
  */
 const InterfaceSelect = ({ id, device, value, onChange, takenKeys }: InterfaceSelectProps) => {
   const t = useT();
-  const interfaces: DeviceInterface[] = device ? listInterfaces(device) : [];
+  // (a cable goes on a port or a card: a sub-interface of a router is a logical interface, never a cable end)
+  const interfaces: DeviceInterface[] = device ? listInterfaces(device).filter((iface) => iface.kind !== 'sub') : [];
 
   return (
     <Select
@@ -159,7 +160,7 @@ const ConnectionInspectorModal = () => {
 
   const interfaceByKey = (device: NetworkDevice | undefined, key: string) =>
     device && key !== UNASSIGNED
-      ? listInterfaces(device).find((iface) => iface.key === key)
+      ? listInterfaces(device).find((iface) => iface.kind !== 'sub' && iface.key === key)
       : undefined;
 
   // The cable as typed: what is wrong with it, and the time it takes one way

@@ -3440,6 +3440,15 @@ legend {
   background-color: #10b981;
 }
 
+/* The error message a router sends back: the title in the colour of a failure */
+.presentation-icmp h5 {
+  color: #dc2626;
+}
+
+.dark .presentation-icmp h5 {
+  color: #f87171;
+}
+
 .presentation-leg li.status-blocked::before {
   border-color: #ef4444;
   background-color: #ef4444;

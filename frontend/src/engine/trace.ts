@@ -146,10 +146,12 @@ export interface TraceOptions {
   /**
    * The time to live of a probe of traceroute (see ./traceroute). Every router
    * that forwards it takes one off (see lowersTtl); the one where it runs out
-   * drops it and answers with "time exceeded". A router that cannot forward
-   * it answers with its own error instead. A probe is not stopped where it
-   * comes back to a router: its time to live ends it. Undefined: an ordinary
-   * packet, sent with 64, whose loop is stopped where it comes back.
+   * drops it and answers with "time exceeded" (`ttlExpired` is set), the
+   * router that sent it included, when the probe comes back to it round a
+   * loop. A router that cannot forward it answers with its own error
+   * instead. A probe is not stopped where it comes back to a router: its time
+   * to live ends it. Undefined: an ordinary packet, sent with 64, whose loop
+   * is stopped where it comes back.
    */
   ttl?: number;
 }
@@ -648,12 +650,12 @@ function follow(sourceId: string, targetId: string, drawing: Topology, options: 
     // it is refused with on the way in, whoever sent it, the symbol itself
     // included
     if (isPublicInternet(current)) {
-      const refused = privateDestination(topo, current, {
-        sourceIp,
-        destinationIp: targetIp,
-        service,
-        returnTraffic: isReply,
-      });
+      const refused = privateDestination(
+        topo,
+        current,
+        { sourceIp, destinationIp: targetIp, service, returnTraffic: isReply },
+        addressee
+      );
       if (refused) return blocked(current, refused.reason, arrivalLink, refused.unroutable);
     }
 
@@ -697,8 +699,11 @@ function follow(sourceId: string, targetId: string, drawing: Topology, options: 
     /**
      * The source of the packet as it leaves a device in transit by `egress`:
      * a reply to a flow the device forwarded takes back the address the flow
-     * was sent to; a new flow that leaves by a port with NAT takes the
-     * address of that port, and the device remembers it.
+     * was sent to; an ICMP error about a flow the device translated, sent by
+     * a router behind it, takes the address the flow has on the side it
+     * leaves by (as real NAT devices do: RFC 5508); a new flow that leaves by
+     * a port with NAT takes the address of that port, and the device
+     * remembers it.
      */
     const translateSource = (egress: DeviceInterface | undefined) => {
       if (isSource) return;
@@ -709,6 +714,14 @@ function follow(sourceId: string, targetId: string, drawing: Topology, options: 
         if (known) {
           hopNotes.push(`NAT: source ${sourceIp} → ${known.outside} (reply to a forwarded flow)`);
           sourceIp = known.outside;
+          return;
+        }
+        const related = options.icmpError
+          ? natState.find(entry => entry.deviceId === current.id && entry.outside === egress?.ip)
+          : undefined;
+        if (related && related.outside !== sourceIp) {
+          hopNotes.push(`NAT: source ${sourceIp} → ${related.outside} (ICMP error about a translated flow)`);
+          sourceIp = related.outside;
         }
         return;
       }
@@ -762,16 +775,28 @@ function follow(sourceId: string, targetId: string, drawing: Topology, options: 
     // router got it across (or on its way to a drop that tells nobody)
     const across = result.ok || result.silent !== undefined;
     if (ttlLeft !== undefined && across && !isSource && lowersTtl(current) && --ttlLeft === 0) {
-      return reported(blocked(current, `time to live exceeded in transit at ${current.label}`), 'time-exceeded');
+      const expired: TraceResult = {
+        ...blocked(current, `time to live exceeded in transit at ${current.label}`),
+        ttlExpired: true,
+      };
+      if (current.id !== sourceId) return reported(expired, 'time-exceeded');
+      // (a probe that came back round a loop to the router that sent it runs
+      // out there: the router answers itself, from the interface it came back by)
+      const origin = options.icmpError ? undefined : icmpOrigin('time-exceeded', { device: current, arrival });
+      return origin ? { ...expired, icmpFrom: origin } : expired;
     }
     const failed = record(current, hopNotes, result);
     if (failed) {
+      // The router the sender hands the packet to refuses it at its own
+      // interface: to the sender, the same as that router being down
+      if (isSource && !result.ok && result.refused) return { ...failed, refusedAtInterface: true };
       // A router that cannot get the packet across says so, unless what
       // stopped it on the way tells nobody (see L2Failure.silent). Its own
-      // way out being down is a route it no longer has
+      // way out being down (its cables cut, or none at all) is a route it no
+      // longer has
       if (result.ok || result.silent || decision.kind === 'assumed') return failed;
       const exit = decision.out.iface;
-      const down = exit !== undefined && deadInterfaces(current, topo).has(exit.key);
+      const down = result.uncabled === true || (exit !== undefined && deadInterfaces(current, topo).has(exit.key));
       return reported(failed, down ? 'net-unreachable' : 'host-unreachable');
     }
     if (!result.ok) break; // unreachable: record() returns the failure

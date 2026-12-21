@@ -49,6 +49,7 @@ import type { DeviceInterface } from './interfaces';
 import { buildAdjacency, connectionsOf, devicesById, forwardingRole, isInternetLike, isPublicInternet } from './topology';
 import { memoSlot, rememberedFor } from './memo';
 import { hasInterfaceAddresses, ownedAddresses } from './addressing';
+import { addressesMeet } from './conflicts';
 import { evaluateFirewall } from './firewall';
 import type { Packet } from './firewall';
 import { isDeviceDown, isLinkCut, linkDownReason } from './failures';
@@ -104,6 +105,12 @@ interface Drop {
   storm?: boolean;
   /** True when a firewall crossed on the way denies it */
   firewall?: boolean;
+  /**
+   * True when an addressed router refuses the frame at its own interface,
+   * as it arrives: the port switched off, no sub-interface for the VLAN of
+   * the frame or one switched off, no address for untagged traffic
+   */
+  refused?: boolean;
 }
 
 /** A device crossed on the way, with what to say about it */
@@ -188,6 +195,18 @@ export interface L2Failure {
    * Internet refused it for a private address (see TraceResult.icmpFrom)
    */
   silent?: SilentDrop;
+  /**
+   * Set when the router the frame reached refused it at its own interface
+   * (a port switched off, no sub-interface for the VLAN of the frame or one
+   * switched off, no address for untagged traffic): it never took the
+   * packet, as if it were down
+   */
+  refused?: boolean;
+  /**
+   * Set when no cable at all leaves the interface the frame is sent from:
+   * to its device, that interface is down, as one whose cables are cut
+   */
+  uncabled?: boolean;
 }
 
 /** A drop nobody reports: by a firewall, in a broadcast storm, by the Internet */
@@ -438,8 +457,8 @@ function walk(request: L2Request, without?: 'blocks' | 'storms'): WalkOutcome {
         continue;
       }
 
-      const drop = (at: Node, reason: string, unroutable?: Unroutable) =>
-        outcome.drops.push({ node: at, reason, link: connection, unroutable });
+      const drop = (at: Node, reason: string, more: Pick<Drop, 'unroutable' | 'refused'> = {}) =>
+        outcome.drops.push({ node: at, reason, link: connection, ...more });
 
       // ── simulated failures: a cut cable, a device that is down ──────────
       const broken = linkDownReason(topo, connection, device, next);
@@ -487,12 +506,13 @@ function walk(request: L2Request, without?: 'blocks' | 'storms'): WalkOutcome {
         unbound: unboundNote(device, near, next, far),
       };
       outcome.reached.add(next.id);
+      const role = forwardingRole(next);
       if (far && !far.enabled) {
-        drop(child, `${interfaceOn(far, next)} is disabled`);
+        const refused = role === 'router' && hasInterfaceAddresses(next);
+        drop(child, `${interfaceOn(far, next)} is disabled`, refused ? { refused } : {});
         continue;
       }
 
-      const role = forwardingRole(next);
       const enqueue = (entry: Node) => {
         const key = stateKey(entry);
         if (seen.has(key)) return;
@@ -561,7 +581,7 @@ function walk(request: L2Request, without?: 'blocks' | 'storms'): WalkOutcome {
         // On a port with sub-interfaces the VLAN tag says which one the frame arrives on
         const entry = routerArrival(next, far, child.frame, senderVlans, wantIp);
         if ('reason' in entry) {
-          drop(child, entry.reason);
+          drop(child, entry.reason, { refused: true });
           continue;
         }
         child.arrival = entry.arrival;
@@ -603,7 +623,7 @@ function walk(request: L2Request, without?: 'blocks' | 'storms'): WalkOutcome {
         // The Internet carries public addresses only
         const refused = isPublicInternet(next) ? privateAddressProblem(request, next) : undefined;
         if (refused) {
-          drop(child, refused.reason, refused.unroutable);
+          drop(child, refused.reason, { unroutable: refused.unroutable });
           continue;
         }
         // An address beyond the symbol the packet is for (the mailbox of a
@@ -639,15 +659,22 @@ export interface InternetRefusal {
  * Why the Internet does not carry a packet to its destination: it is a
  * private address, said with the way in when there is one. Undefined when
  * the destination is public. The same on the way into the symbol and on the
- * way out of it (see ./trace), whoever sent the packet.
+ * way out of it (see ./trace), whoever sent the packet. With the device the
+ * packet is for, the way in is one published by a device that meets it over
+ * the address (two sites may use the same private addresses: see
+ * addressesMeet), never one of another site.
  */
 export function privateDestination(
   topo: Topology,
   internet: NetworkDevice,
-  packet: Packet
+  packet: Packet,
+  target?: NetworkDevice
 ): InternetRefusal | undefined {
-  if (!isPrivateAddress(packet.destinationIp)) return undefined;
-  const [published] = publications(topo, packet.destinationIp, packet.service);
+  const ip = packet.destinationIp;
+  if (!isPrivateAddress(ip)) return undefined;
+  const found = publications(topo, ip, packet.service);
+  const meet = target && found.length > 0 ? addressesMeet(topo) : undefined;
+  const published = meet && target ? found.find(publication => meet(publication.device.id, target.id, ip)) : found[0];
   const way = published
     ? `is reached from outside at ${published.address}, where ${published.device.label} ` +
       `publishes it (port forward ${published.number})`
@@ -669,7 +696,7 @@ function privateAddressProblem(
   const { topo, from, egress, packet } = request;
   const lead = `${internet.label} does not carry private addresses`;
 
-  const toPrivate = privateDestination(topo, internet, packet);
+  const toPrivate = privateDestination(topo, internet, packet, request.target);
   if (toPrivate) return toPrivate;
   if (isPrivateAddress(packet.sourceIp)) {
     // The device that sends it out is the one that should have translated it
@@ -772,18 +799,38 @@ function dropFailure(topo: Topology, drop: Drop): L2Failure {
       : drop.firewall
         ? 'firewall'
         : undefined;
-  return failure(topo, drop.reason, drop.node, drop.unroutable, silent);
+  const result = failure(topo, drop.reason, drop.node, drop.unroutable, silent);
+  if (drop.refused) result.refused = true;
+  return result;
 }
 
 /**
  * Shortest physical way from the sender to `targetId`, as device ids (sender
  * first), not over a cable that spanning tree blocks (no frame was ever to
- * take it). Over cables and devices that work, when they lead there: the
- * frame went that way, and what dropped it is on it. Else over any cable,
- * also one that is broken: the failure is the reason.
+ * take it). Over cables and devices that work, when they lead there and what
+ * they cross on the way carries frames (see carriesFrames): the frame went
+ * that way, and what dropped it is on it. Else over any cable, also one that
+ * is broken: the failure is the reason.
  */
 function physicalRoute(request: L2Request, targetId: string): string[] | undefined {
-  return routeOver(request, targetId, true) ?? routeOver(request, targetId, false);
+  const working = routeOver(request, targetId, true);
+  const byId = devicesById(request.topo);
+  const crossable = (id: string) => {
+    const device = byId.get(id);
+    return device !== undefined && carriesFrames(device);
+  };
+  if (working && working.slice(1, -1).every(crossable)) return working;
+  return routeOver(request, targetId, false);
+}
+
+/**
+ * True when a device passes a frame on to others: a bridge, a symbol that
+ * is not simulated, a router or firewall without interface addresses. An
+ * end device and an addressed router never do (see the header)
+ */
+function carriesFrames(device: NetworkDevice): boolean {
+  const role = forwardingRole(device);
+  return role === 'bridge' || role === 'passthrough' || isTransparentRouter(device);
 }
 
 function routeOver(request: L2Request, targetId: string, workingOnly: boolean): string[] | undefined {
@@ -970,27 +1017,39 @@ function explain(request: L2Request, outcome: WalkOutcome): L2Failure {
   const { topo, from, wantIp, purpose, target, sender } = request;
   const arrivalLink = (node: Node) => node.link;
 
-  // Who should have answered, and the way there on the drawing
+  // Who should have answered, and the way there on the drawing. (Two sites
+  // may use the same private address: the owner of a next hop is one `from`
+  // meets over it, see addressesMeet, else the first drawn)
+  const owners =
+    purpose === 'deliver' ? [] : topo.devices.filter(d => d.id !== from.id && ownedAddresses(d).includes(wantIp));
+  const meet = owners.length > 1 ? addressesMeet(topo) : undefined;
   const owner =
-    purpose === 'deliver'
-      ? target
-      : topo.devices.find(d => d.id !== from.id && ownedAddresses(d).includes(wantIp));
+    purpose === 'deliver' ? target : (owners.find(d => meet?.(from.id, d.id, wantIp)) ?? owners[0]);
   const route = owner ? physicalRoute(request, owner.id) : undefined;
-  // The cables plugged into the interface that carries the address
+  // The cables plugged into the interface that carries the address (for a
+  // sub-interface, those of its port)
+  const ownerKeys = new Set(
+    owner ? listInterfaces(owner).filter(iface => iface.ip === wantIp).map(iface => cabledInterface(iface).key) : []
+  );
   const ownerLinks = new Set(
     owner
       ? topo.connections
-          .filter(connection => boundInterface(connection, owner)?.ip === wantIp)
+          .filter(connection => {
+            const key = boundInterface(connection, owner)?.key;
+            return key !== undefined && ownerKeys.has(key);
+          })
           .map(connection => connection.id)
       : []
   );
 
   // 1. Something on that way dropped the frame. (The cables the frame went
   // along and on from: those of the way to every place it was dropped, and
-  // to every device the search stopped at but the last, where it stopped)
+  // to every device the search stopped at but the last, where it stopped;
+  // a frame refused where it arrived did not go on from that cable either)
   const crossed = new Set<NetworkConnection>();
   const stopped = [...outcome.hosts, ...outcome.routers, ...outcome.candidates.map(candidate => candidate.node)];
-  for (const node of [...outcome.drops.map(drop => drop.node), ...stopped.map(node => node.prev)]) {
+  const reachedBy = (drop: Drop) => (drop.link && drop.node.link?.id === drop.link.id ? drop.node.prev : drop.node);
+  for (const node of [...outcome.drops.map(reachedBy), ...stopped.map(node => node.prev)]) {
     if (!node) continue;
     for (const step of nodePath(node)) if (step.link) crossed.add(step.link);
   }
@@ -1047,9 +1106,15 @@ function explain(request: L2Request, outcome: WalkOutcome): L2Failure {
     }
   }
 
-  // 5. Whatever was dropped anywhere, else nobody is there
+  // 5. Whatever was dropped anywhere, else nobody is there. For a gateway,
+  // a router that refused the frame at its interface first: nobody has the
+  // address because the router is not set up for it (a sub-interface
+  // missing), which a drop of the flood elsewhere does not tell
   if (outcome.drops.length > 0) {
-    const first = outcome.drops.find(drop => drop.storm) ?? outcome.drops[0];
+    const first =
+      outcome.drops.find(drop => drop.storm) ??
+      (purpose === 'next-hop' ? outcome.drops.find(drop => drop.refused) : undefined) ??
+      outcome.drops[0];
     return dropFailure(topo, first);
   }
   return failure(
@@ -1074,12 +1139,14 @@ function targetMask(device: NetworkDevice, ip: string): string {
  */
 export function resolveOnLink(request: L2Request): L2Result {
   if (request.egress && startLinks(request).size === 0) {
-    return failure(
+    const uncabled = failure(
       request.topo,
       // (a sub-interface has the cables of its port)
       `${interfaceOn(cabledInterface(request.egress), request.from)} has no cable attached`,
       undefined
     );
+    uncabled.uncabled = true;
+    return uncabled;
   }
   const outcome = walk(request);
   if (outcome.found) return success(request.topo, outcome.found, 'address');

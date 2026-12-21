@@ -30,7 +30,7 @@ import type {
 } from '@/engine';
 import { interfaceShortLabel } from '@/utils/interfaceLabels';
 import { getT } from '@/i18n';
-import type { DhcpPool, NetworkDevice, NetworkInterfaceCard, Port } from '@/types';
+import type { DhcpPool, NetworkDevice, NetworkInterfaceCard, Port, SubInterface } from '@/types';
 
 /** What stands for an address a card on DHCP did not get */
 export function noLeaseLabel(): string {
@@ -60,10 +60,16 @@ export function leaseText(lease: DhcpLease, dhcp: DhcpResolution): string {
   return pool ? getT().dhcp.leaseFrom(lease.ip, serverLabel(pool)) : lease.ip;
 }
 
+/** What a range is on, for the words that name it: a port, a card, or a sub-interface (`sub:1.10`) */
+function interfaceKind(iface: DeviceInterface): 'port' | 'card' | `sub:${string}` {
+  if (iface.kind === 'sub') return `sub:${iface.port.id}.${iface.vlan}`;
+  return iface.kind === 'port' ? 'port' : 'card';
+}
+
 /** What is wrong with a pool, as the engine found it, in the words of the interface */
 export function poolProblemLabel(problem: PoolProblem, iface: DeviceInterface, pool: DhcpPool): string {
   const t = getT();
-  const kind = iface.kind === 'port' ? 'port' : 'card';
+  const kind = interfaceKind(iface);
   switch (problem.code) {
     case 'client':
       return t.dhcp.rangeProblem.client;
@@ -91,7 +97,7 @@ export function poolStatusText(state: DhcpPoolState): string {
     leased: state.leases.length,
     free: state.free,
     size: state.size,
-    disabled: state.iface.enabled ? undefined : state.iface.kind === 'port' ? 'port' : 'card',
+    disabled: state.iface.enabled ? undefined : interfaceKind(state.iface),
   });
 }
 
@@ -212,6 +218,29 @@ export function portPoolProblemText(deviceType: string, port: Port, pool: DhcpPo
   return poolProblemText(device, listInterfaces(device)[0], pool);
 }
 
+/**
+ * What is wrong with the pool typed for sub-interface `sub` of port `portId`
+ * of a router or firewall, given the sub-interface as it is in the form;
+ * undefined when it is fine (or blank)
+ */
+export function subPoolProblemText(
+  deviceType: string,
+  portId: number,
+  sub: SubInterface,
+  pool: DhcpPool
+): string | undefined {
+  const device = standIn(deviceType, { ports: [{ id: portId, enabled: true, subinterfaces: [sub] }] });
+  const iface = listInterfaces(device).find((candidate) => candidate.kind === 'sub');
+  return iface ? poolProblemText(device, iface, pool) : undefined;
+}
+
+/** A range to start from on a sub-interface, given it as it is in the form */
+export function subSuggestedPool(deviceType: string, portId: number, sub: SubInterface): DhcpPool | undefined {
+  const device = standIn(deviceType, { ports: [{ id: portId, enabled: true, subinterfaces: [sub] }] });
+  const iface = listInterfaces(device).find((candidate) => candidate.kind === 'sub');
+  return iface ? suggestedPool(iface) : undefined;
+}
+
 /** A range to start from on a router or firewall port, given the port as it is in the form */
 export function portSuggestedPool(deviceType: string, port: Port): DhcpPool | undefined {
   return suggestedPool(listInterfaces(standIn(deviceType, { ports: [port] }))[0]);
@@ -244,9 +273,11 @@ export function firstPoolProblem(device: NetworkDevice): string | undefined {
     if (problem) {
       const t = getT();
       const where =
-        iface.kind === 'port'
-          ? t.common.interfaces.port(iface.port.id)
-          : t.common.interfaces.card(iface.label);
+        iface.kind === 'sub'
+          ? t.common.interfaces.sub(iface.port.id, iface.vlan)
+          : iface.kind === 'port'
+            ? t.common.interfaces.port(iface.port.id)
+            : t.common.interfaces.card(iface.label);
       return t.dhcp.rangeProblemOn(where, problem);
     }
   }

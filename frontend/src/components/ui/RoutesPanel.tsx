@@ -27,6 +27,7 @@ function nextRouteId(routes: StaticRoute[]): string {
 function interfaceName(entry: RouteEntry, t: Dictionary): string {
   const iface = entry.out?.iface;
   if (!iface) return '—';
+  if (iface.kind === 'sub') return t.common.interfaces.subInSentence(iface.port.id, iface.vlan);
   return iface.kind === 'port' ? t.common.interfaces.portInSentence(iface.port.id) : iface.label;
 }
 

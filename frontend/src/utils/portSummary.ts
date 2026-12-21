@@ -99,7 +99,7 @@ export function summariseSwitch(ports: Port[], linkedPorts: ReadonlyMap<number, 
 }
 
 /** `192.168.10.1/24`: the address of a port with the length of its mask; '' when it has none */
-export function portAddressText(port: Port): string {
+export function portAddressText(port: Pick<Port, 'ip' | 'subnet'>): string {
   const ip = (port.ip ?? '').trim();
   if (!ip || !isValidIP(ip)) return '';
   const prefix = port.subnet ? maskToPrefix(port.subnet.trim()) : 24;
