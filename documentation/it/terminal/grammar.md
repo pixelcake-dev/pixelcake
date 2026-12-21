@@ -136,7 +136,7 @@ Una riga rifiutata riceve una risposta in tre parti: `unknown command: "<la riga
 | `show spanning-tree` | `show stp`, `show spanning tree` |
 | `spanning-tree` | `stp`, `spanning tree` |
 | `on` e `off` in `spanning-tree` | `enable`, `enabled` e `disable`, `disabled` |
-| `trace` | `traceroute`, `tracert` |
+| `traceroute` | `tracert` |
 | `browse` | `web`, `curl` |
 | `mail` | `email` |
 | `download` | `wget` |

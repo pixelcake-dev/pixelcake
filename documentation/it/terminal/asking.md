@@ -65,11 +65,9 @@ Ping failed (error): request: Internet has no IP address configured
 
 ```text
 trace <target> [from <device>] [as ping|web|email|dns]
-traceroute <target> [from <device>]
-tracert <target> [from <device>]
 ```
 
-Segue la richiesta in una sola direzione, e stampa una riga per ogni dispositivo che raggiunge, con ciò che il dispositivo le ha fatto: la VLAN in cui viaggia, la rotta che ha preso, la regola che ha deciso, l'indirizzo che ha tradotto. `traceroute` e `tracert` sono lo stesso comando. Non c'è ritorno: `trace` riguarda solo la strada di andata.
+Segue la richiesta in una sola direzione, e stampa una riga per ogni dispositivo che raggiunge, con ciò che il dispositivo le ha fatto: la VLAN in cui viaggia, la rotta che ha preso, la regola che ha deciso, l'indirizzo che ha tradotto. Non c'è ritorno: `trace` riguarda solo la strada di andata.
 
 | Parametro | Che cos'è |
 |---|---|
@@ -107,6 +105,15 @@ Tracing route to Portale-Clienti (203.0.113.1) from Cliente-Remoto as web:
   note: firewall FW-Edge: allowed by rule 1 (allow web from untrust to 172.16.0.10)
 Trace complete: destination reached.
 ```
+
+## traceroute {#traceroute}
+
+```text
+traceroute <target> [from <device>]
+tracert <target> [from <device>]
+```
+
+Elenca i router lungo la strada, una riga ciascuno, con l'indirizzo dell'interfaccia da cui è entrata la sonda e il tempo per arrivarci: richieste echo con un tempo di vita di 1, 2, 3… e la risposta del router dove si esaurisce. Il simbolo Internet è una riga senza indirizzo e senza tempo. Un router che risponde rete o host irraggiungibile chiude l'elenco con `!N` o `!H`; uno scarto che nessuno segnala stampa `* * *` una volta e si ferma. `tracert` è lo stesso comando; non è `trace`, che segue il pacchetto in una direzione e dice che cosa ha fatto ogni dispositivo.
 
 ## browse {#browse}
 

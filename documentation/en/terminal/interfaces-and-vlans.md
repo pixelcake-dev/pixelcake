@@ -210,6 +210,25 @@ port 1 on SW-Office has no VLAN of its own now
   no port of SW-Office has a VLAN any more: it forwards everything as it comes
 ```
 
+## interface … native {#native}
+
+```text
+interface <n> native <vlan>|none [on] <switch>
+```
+
+The native VLAN of a trunk: the VLAN whose frames cross the cable untagged. It is VLAN 1 unless the port names another; `none` takes it back to 1. An access port has none, and refuses. Both ends of a cable should agree: with different native VLANs the untagged frames change VLAN.
+
+## Sub-interfaces {#subinterfaces}
+
+```text
+interface <n>.<vlan> up|down [on] <router>
+interface <n>.<vlan> ip <address>[/<prefix>] [on] <router>
+add interface <n>.<vlan> [on] <router>
+remove interface <n>.<vlan> [from] <router>
+```
+
+A sub-interface is the interface of one VLAN on a port of a router or a firewall (a router on a stick): `1.10` is VLAN 10 on port 1. The first setting makes it (`ip`, `up`, `down`, `zone`, `nat` and `pool` work as on a port); `add interface` makes one with no address. A switch or a host refuses. An address on a network another interface of the router is on is refused.
+
 ## add vlan, remove vlan {#device-vlans}
 
 ```text

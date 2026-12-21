@@ -136,7 +136,7 @@ A line that is refused is answered in three parts: `unknown command: "<the line>
 | `show spanning-tree` | `show stp`, `show spanning tree` |
 | `spanning-tree` | `stp`, `spanning tree` |
 | `on` and `off` in `spanning-tree` | `enable`, `enabled` and `disable`, `disabled` |
-| `trace` | `traceroute`, `tracert` |
+| `traceroute` | `tracert` |
 | `browse` | `web`, `curl` |
 | `mail` | `email` |
 | `download` | `wget` |

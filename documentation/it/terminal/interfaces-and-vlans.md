@@ -210,6 +210,25 @@ port 1 on SW-Office has no VLAN of its own now
   no port of SW-Office has a VLAN any more: it forwards everything as it comes
 ```
 
+## interface … native {#native}
+
+```text
+interface <n> native <vlan>|none [on] <switch>
+```
+
+La VLAN nativa di un trunk: la VLAN i cui frame attraversano il cavo senza etichetta. È la VLAN 1 se la porta non ne indica un'altra; `none` la riporta a 1. Una porta access non ne ha, e rifiuta. I due capi di un cavo dovrebbero essere d'accordo: con VLAN native diverse i frame senza etichetta cambiano VLAN.
+
+## Sottointerfacce {#subinterfaces}
+
+```text
+interface <n>.<vlan> up|down [on] <router>
+interface <n>.<vlan> ip <address>[/<prefix>] [on] <router>
+add interface <n>.<vlan> [on] <router>
+remove interface <n>.<vlan> [from] <router>
+```
+
+Una sottointerfaccia è l'interfaccia di una VLAN su una porta di un router o di un firewall (router on a stick): `1.10` è la VLAN 10 sulla porta 1. La prima impostazione la crea (`ip`, `up`, `down`, `zone`, `nat` e `pool` funzionano come su una porta); `add interface` ne crea una senza indirizzo. Switch e host rifiutano. Un indirizzo su una rete in cui è già un'altra interfaccia del router viene rifiutato.
+
 ## add vlan, remove vlan {#device-vlans}
 
 ```text

@@ -1,4 +1,4 @@
-# NCL — Network Command Language v0.7
+# NCL — Network Command Language v0.8
 
 **NCL (Network Command Language)** is a vendor-neutral command language in
 semi-natural English. Cisco, Juniper and Mikrotik each speak their own
@@ -28,6 +28,25 @@ shown. The other sessions show only the lines that matter.
 The documentation of the app explains the language command by command, with
 examples: https://app.pixelcake.dev/docs/terminal/ (source in
 `documentation/`). This document stays its specification.
+
+**New in v0.8:** a real traceroute, what a failed ping tells, and routers on a
+stick. `traceroute` (and `tracert`) is no longer `trace`: it sends echo
+requests with a time to live of 1, 2, 3…, and lists the routers that answer,
+each with the address of the interface the probe came in by and the time of
+its round trip; the Internet symbol is one hop with no address and no time,
+`!N` and `!H` mark a router that answers network or host unreachable, and a
+firewall or the Internet that drops the probe in silence ends the list after
+one line of `* * *`. `trace` stays what it was. A ping that fails now says,
+before its usual lines, what the computer that pinged would see: the ICMP
+error a router sent back (`Destination net unreachable.`, `Destination host
+unreachable.`, `TTL expired in transit.`) or `Request timed out.`; nothing for
+a ping that never left its own network. A router or a firewall port takes
+sub-interfaces, one for each VLAN, written `<port>.<vlan>` (`interface 1.10
+ip 192.168.10.1/24 on R-1`): the first setting makes one, `add interface` and
+`remove interface` make and take away. A forward may publish the address of
+one (`add forward web from interface 1.30 to …`). A switch trunk has a native
+VLAN (`interface 24 native 99 on SW-1`). The `show` commands list the
+sub-interfaces, and `show vlans` the native VLAN of a trunk that has not VLAN 1.
 
 **New in v0.7:** spanning tree. A switch takes part in the tree unless it is
 turned off on it, and a bridge priority decides which switch is the root
@@ -92,6 +111,7 @@ command       ::= diagnostic | inspection | configuration | session
 
 diagnostic    ::= "ping" target ["from" device]
                 | "trace" target ["from" device] ["as" service]
+                | ("traceroute" | "tracert") target ["from" device]
                 | ("browse" | "mail" | "download") target ["from" device]
                 | "resolve" name ["from" device]
 service       ::= "ping" | "web" | "email" | "dns"
@@ -102,8 +122,8 @@ show-target   ::= "devices" | "interfaces" | "ports" | "vlans"
                 | "routes" | "rules" | "nat" | "dhcp" | "dns" | "failures"
                 | "spanning-tree" | "stp" | "spanning" "tree"
 
-configuration ::= set-cmd | vlan-cmd | link-cmd | iface-cmd | route-cmd | rule-cmd
-                | forward-cmd | record-cmd | failure-cmd | stp-cmd
+configuration ::= set-cmd | vlan-cmd | link-cmd | iface-cmd | subif-cmd | route-cmd
+                | rule-cmd | forward-cmd | record-cmd | failure-cmd | stp-cmd
 set-cmd       ::= "set" ("ip" | "gateway" | "subnet" | "name")
                         ["of"] device ["to"] value
 vlan-cmd      ::= "add" "vlan" number ["to"] device
@@ -122,19 +142,26 @@ stp-cmd       ::= ("spanning-tree" | "stp" | "spanning" "tree")
                                                        (* switches; priority: 0 to 61440, steps of 4096 *)
 
 iface-cmd     ::= "interface" iface-id iface-setting [["on"] device]
-iface-id      ::= number | nic-name                    (* port 3, eth0 *)
+iface-id      ::= number | number "." vlan | nic-name  (* port 3, eth0, sub-interface 1.10 *)
 iface-setting ::= "up" | "down"
                 | "ip" (ipv4 ["/" prefix] | "none")
                 | "gateway" (ipv4 | "none")            (* network cards *)
                 | "access" vlan                        (* switch ports *)
                 | "trunk" (vlan {"," vlan} | "all")    (* switch ports *)
                 | "default"                            (* switch ports: no VLAN of its own *)
+                | "native" (vlan | "none")             (* switch trunks: the VLAN that crosses untagged *)
                 | "zone" ("trust" | "untrust" | "dmz" | "none")   (* firewall ports *)
                 | "nat" ["on" | "off" | "none"]           (* router/firewall ports *)
                 | "dhcp" ["on" | "off" | "none"]          (* network cards *)
                 | ["dhcp"] "pool" (ipv4 ["to"] ipv4 ["gateway" ipv4] ["dns" ipv4] | "none")
                                                           (* router/firewall ports, server cards *)
                 | "dns" (ipv4 | "none")                   (* network cards *)
+
+subif-cmd     ::= "add" "interface" number "." vlan [["on"] device]
+                | "remove" "interface" number "." vlan [("from" | "on") device]
+                                                          (* routers and firewalls; the settings
+                                                             up|down, ip, zone, nat and pool also
+                                                             make one: interface 1.10 ip … *)
 
 route-cmd     ::= "add" ["backup"] "route" network "via" next-hop [["on"] device]
                 | "remove" "route" network ["via" next-hop] [("from" | "on") device]
@@ -146,7 +173,7 @@ rule-cmd      ::= "add" "rule" [position] ("allow" | "deny") [service | "any"]
                 | "remove" "rule" position [("from" | "on") device]
 endpoint      ::= "any" | "trust" | "untrust" | "dmz" | ipv4 | network | device
 
-forward-cmd   ::= "add" "forward" [service | "any"] "from" ["interface"] number
+forward-cmd   ::= "add" "forward" [service | "any"] "from" ["interface"] (number | number "." vlan)
                         "to" (ipv4 | device) ["on" device]
                 | "remove" "forward" position [("from" | "on") device]
 
@@ -180,7 +207,8 @@ out: `["on" device]`.
 | Command | Meaning |
 |---|---|
 | `ping <target> [from <device>]` | Echo semantics: BOTH directions evaluated (request + reply), round trip animated on the canvas. The time printed is that of the request on its path and of the reply on its own (see *Time*). |
-| `trace <target> [from <device>] [as <service>]` | One way; prints every hop with what the device did (the VLAN, the route taken, the firewall decision) as the packet reaches it. `as web` / `as email` traces that service instead of a ping, which matters to firewall rules. Aliases: `traceroute`, `tracert`. |
+| `trace <target> [from <device>] [as <service>]` | One way; prints every hop with what the device did (the VLAN, the route taken, the firewall decision) as the packet reaches it. `as web` / `as email` traces that service instead of a ping, which matters to firewall rules. |
+| `traceroute <target> [from <device>]` | The routers on the way, as `traceroute -I` and `tracert` find them: echo requests with a time to live of 1, 2, 3…, up to 30 hops. Each router that forwards a probe takes one off; the one where it runs out answers "time exceeded", from the interface the probe came in by, and the line has its address and the round trip. See *ICMP errors and traceroute*. Alias: `tracert`. |
 | `browse <target> [from <device>]` | A whole web exchange: HTTP request, then the response. Aliases: `web`, `curl`. |
 | `mail <target> [from <device>]` | An email: submitted to a mail server, fetched by the recipient (see *Email and flow models*). Alias: `email`. |
 | `download <target> [from <device>]` | Download request, then the data. To a firewall a download is web traffic. Alias: `wget`. |
@@ -250,6 +278,41 @@ address is in conflict),
 `unreachable` (no cables join the two devices), `blocked` (dropped on the
 way: the reason names the device, the port, the route or the rule),
 `success`.
+
+#### ICMP errors and traceroute
+
+A router or a firewall that cannot forward a packet tells its sender with an
+ICMP error, from the address of the interface the packet came in by:
+
+- **net unreachable** — it has no route, or the only route leaves by an
+  interface that is switched off or whose cable is cut (a router withdraws
+  such a route);
+- **host unreachable** — it forwarded the packet and the way after it fails:
+  nobody has the address, a cable further on is cut, a VLAN does not match;
+- **time exceeded** — the packet went round a routing loop until its time to
+  live (64) ran out.
+
+Nobody tells the sender of a packet that a firewall rule dropped it, that a
+broadcast storm ate it, or that the Internet does not carry a private
+address: those are silent. The error goes back as a reply to the packet would,
+so a stateful firewall that saw the packet lets it through, and a NAT device
+undoes its translation. No error is sent about an error.
+
+`ping` prints what the sender sees before its usual lines: `Reply from
+<address>: Destination net unreachable.` (also `host unreachable`, `TTL
+expired in transit`), or `Request timed out.` when nothing came back. A packet
+that never leaves the sender's own network (no gateway, no address, nobody
+answering on it) gets no such line: the computer finds that out by itself.
+The animation shows the error on its way back.
+
+`traceroute` lists, for each time to live, who answered: a router (`R-1
+(192.168.10.1)  0.12 ms`), the Internet symbol (one hop, no address, no
+time: it stands for the routers of the providers, which are not drawn), or
+nobody (`* * *`). It stops at the destination (`Traceroute complete`), at a
+router that answers unreachable (`!N` or `!H` after the time), after one
+`* * *` where the probe is dropped in silence (a real traceroute would print
+them up to hop 30), or when it goes round a loop, once each router of it has
+answered twice. The line is printed as the animated probe reaches the router.
 
 #### Address translation (NAT)
 
@@ -455,14 +518,39 @@ everything is working again
   real hardware. A switch with no VLAN on any port forwards frames as they
   are.
 - Two access ports facing each other join their VLANs, as cabled. Untagged
-  traffic on a trunk is in VLAN 1.
+  traffic on a trunk is in its **native VLAN**: VLAN 1, unless the port names
+  another (`interface 24 native 99 on SW-1`). That VLAN crosses the cable
+  untagged. When the two ends of a cable have different native VLANs, the
+  untagged frames change VLAN, as on real switches, and the trace says so.
 - A device's own VLAN list (`add vlan`): on a switch, the VLANs it knows
   (others are dropped; VLAN 1 always exists); on anything else, the VLANs its
   interfaces tag and accept on a trunk. A device that declares VLANs must sit
   on a port of one of them.
 - A switch answers on its own address in VLAN 1.
-- Routing between VLANs needs a router with a port in each (router
-  sub-interfaces are not modelled).
+- Routing between VLANs needs a router with a port in each, or one port with
+  a **sub-interface** for each VLAN (a router on a stick, below).
+
+#### Sub-interfaces (router on a stick)
+
+A port of a router or a firewall may have sub-interfaces: logical interfaces
+of one VLAN each, written `<port>.<vlan>` (`1.10`: VLAN 10 on port 1). The
+port is cabled to a switch trunk.
+
+- A frame that arrives tagged with VLAN 10 belongs to `1.10`; with no such
+  sub-interface it is dropped (`R-1 has no sub-interface for VLAN 10 on port
+  1`). An untagged frame belongs to the port itself, and is dropped when the
+  port has no address.
+- What `1.10` sends leaves the port tagged with VLAN 10. A sub-interface has
+  an address, a state, NAT, a DHCP pool and, on a firewall, a zone, as a port
+  has; it is a route, a gateway for its network, and the interface a forward
+  can publish.
+- A cable is never attached to a sub-interface: it is attached to the port.
+  If the port is down, so are its sub-interfaces.
+- Two interfaces of one router cannot share a network: the terminal refuses
+  an address that overlaps another interface.
+- A native VLAN is not modelled on a router port: untagged frames belong to
+  the port. A switch whose native VLAN is 10, facing a router with `1.10`,
+  sends VLAN 10 untagged to the port, not to `1.10`.
 
 #### Spanning tree
 
@@ -642,9 +730,9 @@ condition into a silent success; it adds a note to the result instead:
 | Command | Meaning |
 |---|---|
 | `show devices` | All devices with type and IP (`(dhcp)` after an address that is leased) |
-| `show interfaces [of] <device>` | **Unified interface table** — ports + NICs in one view (the standard term), with the address and VLAN of each and the device it is connected to |
-| `show ports [of] <device>` | Port table (status, mode, VLAN, zone, IP, link) — specialized ports-only view |
-| `show vlans` | Every VLAN with where it lives: the ports of the switches that apply VLANs, and the devices that carry it in their own list |
+| `show interfaces [of] <device>` | **Unified interface table** — ports, their sub-interfaces (`1.10`, kind `sub`) and NICs in one view (the standard term), with the address and VLAN of each and the device it is connected to |
+| `show ports [of] <device>` | Port table (status, mode, VLAN, zone, IP, link) — specialized ports-only view. A sub-interface is a line indented under its port |
+| `show vlans` | Every VLAN with where it lives: the ports of the switches that apply VLANs, the sub-interfaces of the routers, and the devices that carry it in their own list. A trunk whose native VLAN is not 1 says so |
 | `show connections [of <device>]` | Links, with the interface on each end: `[port 3 ↔ eth0]` (`?` for an end not attached to an interface), then the cable and its time one way: `fibre, 600 km: 3.0ms`, `copper, automatic: 0.00ms` (worked out), `…: 7.0ms written by hand` |
 | `show config [of] <device>` | IP/subnet/gateway, location and note, VLANs, STP (on a switch: on or off, mode, priority, address), ports, NICs, number of routes and rules, NAT, DHCP, DNS |
 | `show neighbors [of] <device>` | Directly connected devices |
@@ -671,6 +759,9 @@ Aliases: `sh` → `show` · `ls`, `list` → `show devices` ·
 | `interface <n> access <vlan> [on] <switch>` | The port becomes an access port in that VLAN |
 | `interface <n> trunk <vlan,vlan,…>\|all [on] <switch>` | The port becomes a trunk for those VLANs (`all`, or no list: every VLAN) |
 | `interface <n> default [on] <switch>` | The port has no VLAN of its own any more |
+| `interface <n> native <vlan>\|none [on] <switch>` | The native VLAN of a trunk: the one whose frames cross the cable untagged (`none`, or 1: the default). Refused on an access port |
+| `interface <n>.<vlan> <setting> [on] <router>` | A sub-interface of a router or firewall port: `up\|down`, `ip`, `zone`, `nat`, `pool` as on a port. The first setting makes it when the port is there; refused on switches and hosts. `gateway`, `dns`, `dhcp` and the VLAN settings are refused: it is one VLAN of its port |
+| `add interface <n>.<vlan> [on] <router>` / `remove interface <n>.<vlan> from <router>` | Make a sub-interface with no address, or take it away (a forward that published it is named) |
 | `interface <n> zone trust\|untrust\|dmz\|none [on] <firewall>` | Security zone of a firewall port |
 | `interface <n> nat [on] <device>` / `interface <n> nat off [on] <device>` | Source NAT on a port of a router or firewall: what the device forwards out of it takes its address. `nat none` is the same as `nat off` |
 | `interface <name> dhcp [on] <device>` / `interface <name> dhcp off [on] <device>` | A network card takes its address from the DHCP server of its network; the answer says which address it is leased, or why none. `dhcp off` leaves the card without an address (`dhcp none` is the same) |
@@ -681,7 +772,7 @@ Aliases: `sh` → `show` · `ls`, `list` → `show devices` ·
 | `remove route <network>\|default [via <next hop>] [from] <device>` | Without `via`, every route to that network; with it, the one through that next hop |
 | `add rule [<position>] allow\|deny [<service>\|any] from <source> to <destination> on <device>` | Rule of a router or a firewall, added last or at the given position. Source and destination are `any`, a zone, an address, a network, or a device (stored as its address). No service means any |
 | `remove rule <n> [from] <device>` | |
-| `add forward [<service>\|any] from interface <n> to <address> on <device>` | Port forward on a router or firewall: what arrives for the address of interface `<n>`, for the service, is sent on to the address, which may be given as a device. No service means any. `interface` may be left out |
+| `add forward [<service>\|any] from interface <n> to <address> on <device>` | Port forward on a router or firewall: what arrives for the address of interface `<n>`, for the service, is sent on to the address, which may be given as a device. No service means any. `interface` may be left out. `<n>` may be a sub-interface (`1.30`) |
 | `remove forward <n> [from] <device>` | |
 | `add record <name> [to] <address> on <server>` | A name a server answers for as a DNS server. The address may be given as a device, and is stored as the address it has. A name that is already there takes the new address: one name, one address |
 | `remove record <n>\|<name> [from] <server>` | By its place in the list, or by its name |
@@ -963,6 +1054,52 @@ pixelcake> remove forward 2 from FW-Edge
 FW-Edge: forward 2 removed — forward email from interface 3 to 192.168.30.40
 ```
 
+A router on a stick, and a traceroute through it (the network of the
+documentation: one trunk to a router with a sub-interface for each VLAN):
+
+```ncl fixture=building-router-on-a-stick
+pixelcake> show interfaces of R-1
+IFACE      KIND   STATE   IP               VLAN       MODE-ZONE  LINK
+1          port   up      192.168.1.1      -          -          SW-1 (port 24)
+1.10       sub    up      192.168.10.1     10         -          via port 1
+1.20       sub    up      192.168.20.1     20         -          via port 1
+1.30       sub    up      192.168.30.1     30         -          via port 1
+2          port   up      203.0.113.2      -          -          Internet (eth0)
+3          port   up      -                -          -          -
+4          port   up      -                -          -          -
+pixelcake> traceroute Server-1 from PC-3
+Traceroute to Server-1 (192.168.30.10) from PC-3, 30 hops max:
+  1  R-1 (192.168.20.1)  0.12 ms
+  2  Server-1 (192.168.30.10)  0.44 ms
+Traceroute complete: destination reached.
+pixelcake> add interface 1.40 on R-1
+port 1.40 on R-1 created: VLAN 40 on port 1
+  it has no address yet: interface 1.40 ip <address>/<prefix> on R-1
+pixelcake> interface 1.40 ip 192.168.30.77/24 on R-1
+192.168.30.0/24 overlaps port 1.30 (192.168.30.0/24): two interfaces of one device cannot share a network
+pixelcake> interface 5 native 20 on SW-1
+port 5 on SW-1 is an access port: a native VLAN is the VLAN a trunk carries untagged
+  make it a trunk first: interface 5 trunk <vlans>|all on SW-1
+pixelcake> remove interface 1.40 from R-1
+port 1.40 on R-1 removed
+```
+
+What a ping and a traceroute say when the host does not answer:
+
+```ncl fixture=building-router-on-a-stick
+pixelcake> interface eth0 down on Server-1
+interface eth0 on Server-1 is now down
+pixelcake> ping Server-1 from PC-3
+Pinging Server-1 (192.168.30.10) from PC-3...
+Reply from 192.168.20.1: Destination host unreachable.
+Ping failed (blocked): request: interface eth0 on Server-1 is disabled
+  dropped at: Server-1
+pixelcake> traceroute Server-1 from PC-3
+Traceroute to Server-1 (192.168.30.10) from PC-3, 30 hops max:
+  1  R-1 (192.168.20.1)  0.12 ms !H
+Traceroute stopped: interface eth0 on Server-1 is disabled
+```
+
 ## Design notes
 
 - The engine consumes only data the drawing holds; every field it reads
@@ -987,8 +1124,16 @@ FW-Edge: forward 2 removed — forward email from interface 3 to 192.168.30.40
 ## Not simulated
 
 ARP and MAC tables, dynamic routing,
-gateway redundancy (a host has one gateway per network card), router
-sub-interfaces, TCP/UDP ports beyond the four services. Of time: bandwidth
+gateway redundancy (a host has one gateway per network card), TCP/UDP ports
+beyond the four services. Of sub-interfaces: a native VLAN on a router port,
+sub-interfaces on a switch (a switch has trunks), a cable attached to one
+(it is attached to the port), encapsulations other than a VLAN tag (QinQ),
+and the layer-3 switch with VLAN interfaces. Of ICMP: errors other than net
+unreachable, host unreachable and time exceeded (no redirects, no "packet too
+big"), the rate limits routers put on them, a time to live other than 64, and
+the answer of a router that is not on the way back (a traceroute is ICMP
+only: no UDP probes, no TCP). A real traceroute keeps printing `* * *` up to
+hop 30; ours stops at the first. Of time: bandwidth
 (a link has a delay, not a speed: a large download takes as long as a ping),
 queues and congestion, jitter and loss; the times of the media and of the
 devices are typical values, not measured ones.

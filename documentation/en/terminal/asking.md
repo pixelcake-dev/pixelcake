@@ -65,11 +65,9 @@ Ping failed (error): request: Internet has no IP address configured
 
 ```text
 trace <target> [from <device>] [as ping|web|email|dns]
-traceroute <target> [from <device>]
-tracert <target> [from <device>]
 ```
 
-Follows the request one way, and prints a line for every device it reaches, with what the device did to it: the VLAN it carries, the route it took, the rule that decided, the address it translated. `traceroute` and `tracert` are the same command. There is no reply: a trace is about the way there.
+Follows the request one way, and prints a line for every device it reaches, with what the device did to it: the VLAN it carries, the route it took, the rule that decided, the address it translated. There is no reply: a trace is about the way there.
 
 | Parameter | What it is |
 |---|---|
@@ -107,6 +105,15 @@ Tracing route to Customer-Portal (203.0.113.1) from Remote-Customer as web:
   note: firewall FW-Edge: allowed by rule 1 (allow web from untrust to 172.16.0.10)
 Trace complete: destination reached.
 ```
+
+## traceroute {#traceroute}
+
+```text
+traceroute <target> [from <device>]
+tracert <target> [from <device>]
+```
+
+Lists the routers on the way, one line each, with the address of the interface the probe came in by and the time to it: echo requests with a time to live of 1, 2, 3… and the answer of the router where it runs out. The Internet symbol is one line with no address and no time. A router that answers network or host unreachable ends the list with `!N` or `!H`; a drop that nobody reports prints `* * *` once and stops. It is `tracert` too, and it is not `trace`, which follows the packet one way and says what each device did.
 
 ## browse {#browse}
 

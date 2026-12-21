@@ -205,7 +205,7 @@ NAT is set on the ports of a router or a firewall: SW-Core is a Switch
 ## add forward {#add-forward}
 
 ```text
-add forward [<service>|any] from [interface] <n> to <address> [on] <device>
+add forward [<service>|any] from [interface] <n>[.<vlan>] to <address> [on] <device>
 ```
 
 Publishes a service of a device inside: what arrives at the address of port `<n>`, for that service, is sent on to the address inside. Forwards are read from the top and the first that matches is taken ([port forwards](../services/nat.md#forwards)).
