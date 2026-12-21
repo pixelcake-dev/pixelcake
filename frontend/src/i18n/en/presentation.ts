@@ -202,9 +202,9 @@ export const presentation: Dictionary['presentation'] = {
             : 'time exceeded'
       }`,
     /** Who sends it, from which address, and to whom */
-    route: (router: string, address: string, sender: string) => `From ${router} (${address}) to ${sender}`,
+    route: (device: string, address: string, to: string) => `From ${device} (${address}) to ${to}`,
     /** The error was sent and did not get back: the reason follows, as the engine wrote it */
-    notArrived: (sender: string) => `The error message does not reach ${sender}.`,
+    notArrived: (to: string) => `The error message does not reach ${to}.`,
   },
 
   /** The small menu a click on a device or on a cable opens */

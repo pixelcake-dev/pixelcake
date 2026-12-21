@@ -210,9 +210,9 @@ export const presentation = {
             : 'tempo scaduto'
       }`,
     /** Who sends it, from which address, and to whom */
-    route: (router: string, address: string, sender: string) => `Da ${router} (${address}) a ${sender}`,
+    route: (device: string, address: string, to: string) => `Da ${device} (${address}) a ${to}`,
     /** The error was sent and did not get back: the reason follows, as the engine wrote it */
-    notArrived: (sender: string) => `Il messaggio di errore non arriva a ${sender}.`,
+    notArrived: (to: string) => `Il messaggio di errore non arriva a ${to}.`,
   },
 
   /** The small menu a click on a device or on a cable opens */
