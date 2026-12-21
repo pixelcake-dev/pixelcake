@@ -61,6 +61,7 @@
 
 import type { CanvasArea, ConnectionType, NetworkConnection, NetworkDevice, Port } from '@/types';
 import {
+  type CabledInterface,
   type ConnectionEnd,
   type DeviceInterface,
   boundInterface,
@@ -462,7 +463,9 @@ class Board {
       return (device.ports ?? []).length > this.cablesOf(device).length ? { iface: undefined } : undefined;
     }
     // (a cable never takes a sub-interface of a router: only a port or a card)
-    const interfaces = listInterfaces(device).filter((iface) => iface.kind === 'port' || iface.kind === 'nic');
+    const interfaces = listInterfaces(device).filter(
+      (iface): iface is CabledInterface => iface.kind === 'port' || iface.kind === 'nic'
+    );
     if (interfaces.length === 0) return { iface: undefined };
     const used = usedInterfaceKeys(device, this.connections);
     // An uplink of a switch from its last ports, its devices from the first
@@ -476,7 +479,7 @@ class Board {
         named: iface.kind === 'port' && iface.enabled && this.namedAfter(iface.port, peer),
         kept: iface.kind === 'port' && this.keptFromThe(iface.port, peer),
       }))
-      .filter((one): one is { iface: DeviceInterface; score: number; named: boolean; kept: boolean } => one.score !== undefined)
+      .filter((one): one is { iface: CabledInterface; score: number; named: boolean; kept: boolean } => one.score !== undefined)
       .sort((a, b) => {
         if (a.named !== b.named) return a.named ? -1 : 1;
         if (a.score !== b.score) return a.score - b.score;
