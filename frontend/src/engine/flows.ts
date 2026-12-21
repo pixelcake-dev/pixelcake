@@ -34,7 +34,7 @@ import type {
   ServiceName,
 } from '@/types';
 import { isValidIP } from '@/utils/ipHelpers';
-import type { Topology, TraceResult, Verdict } from './types';
+import type { IcmpOrigin, Topology, TraceResult, Verdict } from './types';
 import { buildAdjacency, isInternetLike, isPublicInternet } from './topology';
 import { traceRoute } from './trace';
 import type { TraceOptions } from './trace';
@@ -86,6 +86,22 @@ export interface FlowResult {
   failureReason?: string;
   /** Aggregated leg notes, each prefixed with the leg purpose */
   notes: string[];
+  /**
+   * The ICMP error sent back about the failing leg, when the device that
+   * dropped it sends one. Not a leg: `legs`, `animationPath` and
+   * `animationLinks` stay those of the flow itself.
+   */
+  icmp?: IcmpMessage;
+}
+
+/** The ICMP error sent back about the failing leg, and how it travels */
+export interface IcmpMessage extends IcmpOrigin {
+  /** Index in `legs` of the leg whose packet it is about */
+  leg: number;
+  /** The sender of that leg: where the error goes */
+  toId: string;
+  /** Its way back, followed like a reply to the dropped packet */
+  trace: TraceResult;
 }
 
 /** Substrings (lowercase) that mark a device as server-like for web/download */

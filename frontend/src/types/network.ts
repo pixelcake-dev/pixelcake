@@ -88,6 +88,30 @@ export interface Port {
   // Firewall-specific fields
   securityZone?: 'trust' | 'untrust' | 'dmz'; // Security zone assignment (firewall only)
   ips?: boolean;           // IPS/IDS enabled (firewall only)
+  // Router on a stick (Router, Firewall): one logical interface per VLAN on
+  // this port. A port with sub-interfaces carries tagged frames, like a trunk;
+  // untagged frames belong to the port's own address, if it has one.
+  subinterfaces?: SubInterface[];
+  // Trunk port of a switch: the VLAN whose frames cross the cable untagged.
+  // Absent means VLAN 1.
+  nativeVlan?: number;
+}
+
+/**
+ * Sub-interface of a router or firewall port (a router on a stick): a logical
+ * interface for one VLAN. Frames tagged with `vlan` that reach the port belong
+ * to it, and what it sends leaves the port tagged with `vlan`. Its number is
+ * the VLAN: on port 1, VLAN 10 is "port 1.10".
+ */
+export interface SubInterface {
+  vlan: number;            // 1-4094, unique on its port; also its number
+  enabled?: boolean;       // Default enabled; a disabled port disables its sub-interfaces too
+  ip?: string;             // IP address
+  subnet?: string;         // Subnet mask
+  nat?: boolean;           // Source NAT, as on a port
+  dhcpServer?: DhcpPool;   // DHCP server for the network of the sub-interface
+  securityZone?: 'trust' | 'untrust' | 'dmz'; // Security zone (firewall only)
+  description?: string;    // Notes/comments
 }
 
 /**
@@ -135,6 +159,7 @@ export interface PortForward {
   id: string;              // Forward ID (forward-1, forward-2...)
   service: ServiceName | 'any';
   port: number;            // The port whose address is published
+  vlan?: number;           // With `port`: its sub-interface for this VLAN is the one published
   to: string;              // Address the traffic is sent on to
   enabled?: boolean;       // A disabled forward is skipped (default: enabled)
   description?: string;    // Notes/comments

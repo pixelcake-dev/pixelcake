@@ -150,7 +150,7 @@ export {
   roundTripMs,
 } from './latency';
 export type { LinkDelay } from './latency';
-export type { FlowLeg, FlowResult } from './flows';
+export type { FlowLeg, FlowResult, IcmpMessage } from './flows';
 
 export { dnsCardOf, dnsRecordsOf, hostNameKey, isHostName, lookup, servesDns } from './dns';
 export type { DnsLookup } from './dns';
@@ -191,4 +191,6 @@ export type {
   HopResult,
   TraceResult,
   ResolvedEndpoint,
+  IcmpKind,
+  IcmpOrigin,
 } from './types';

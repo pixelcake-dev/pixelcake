@@ -75,6 +75,30 @@ export interface TraceResult {
   translations?: NatTranslation[];
   /** Set when the Internet refused the packet for one of its addresses */
   unroutable?: Unroutable;
+  /**
+   * The router that answers the dropped packet with an ICMP error, when one
+   * does. Absent on success and on drops nobody reports (a firewall rule, the
+   * Internet refusing a private address, a storm, a drop before any router).
+   */
+  icmpFrom?: IcmpOrigin;
+}
+
+/**
+ * The ICMP error a router sends back about a packet it could not forward:
+ * no route to the network, nobody answering on a network it is on, or the
+ * time to live run out in a routing loop.
+ */
+export type IcmpKind = 'net-unreachable' | 'host-unreachable' | 'time-exceeded';
+
+/** Who sends an ICMP error about a dropped packet, and from which address */
+export interface IcmpOrigin {
+  kind: IcmpKind;
+  deviceId: string;
+  /**
+   * Address the error is sent from: the one of the interface the packet came
+   * in by, else the primary address of the device
+   */
+  address: string;
 }
 
 /**
