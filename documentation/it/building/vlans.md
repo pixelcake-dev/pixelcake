@@ -97,10 +97,10 @@ Una trama senza etichetta non dice da quale VLAN viene, perciò i due capi di un
 ```ncl sample=company
 pixelcake> interface 8 native 20 on SW-Uffici
 port 8 on SW-Uffici: native VLAN is now 20
-  both ends of a cable should agree: with different native VLANs, untagged frames change VLAN
+  warning: port 1 on SW-Core, at the other end, puts untagged frames in VLAN 1: they change VLAN on this cable
 pixelcake> interface 1 native 10 on SW-Core
 port 1 on SW-Core: native VLAN is now 10
-  both ends of a cable should agree: with different native VLANs, untagged frames change VLAN
+  warning: port 8 on SW-Uffici, at the other end, puts untagged frames in VLAN 20: they change VLAN on this cable
 pixelcake> trace Web-Gestionale from AP-Uffici
 Tracing route to Web-Gestionale (192.168.30.30) from AP-Uffici:
   1  ○ AP-Uffici (AccessPoint)
@@ -201,14 +201,13 @@ Anche qui conta la VLAN nativa. Il router legge una trama senza etichetta come t
 ```ncl continue
 pixelcake> interface 24 native 30 on SW-1
 port 24 on SW-1: native VLAN is now 30
-  both ends of a cable should agree: with different native VLANs, untagged frames change VLAN
+  warning: VLAN 30 now reaches R-1 untagged, on the address of port 1: sub-interface 1.30 no longer gets it
 pixelcake> ping PC-3 from Server-1
 Pinging PC-3 (192.168.20.10) from Server-1...
 Ping failed (blocked): request: Server-1 uses gateway 192.168.30.1, but R-1 port 1 is 192.168.1.1, outside its network 192.168.30.0
   dropped at: Server-1
 pixelcake> interface 24 native none on SW-1
 port 24 on SW-1: native VLAN is now 1 (the default)
-  both ends of a cable should agree: with different native VLANs, untagged frames change VLAN
 ```
 
 La porta di un firewall accetta sottointerfacce allo stesso modo, ciascuna con la sua zona di sicurezza. Una sottointerfaccia non può stare nella stessa rete di un'altra interfaccia del suo dispositivo: un indirizzo che la metterebbe sulla rete di una porta, di una scheda o di un'altra sottointerfaccia viene rifiutato, nella finestra come nel terminale.

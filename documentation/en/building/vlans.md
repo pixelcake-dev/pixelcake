@@ -97,10 +97,10 @@ An untagged frame does not say which VLAN it was in, so the two ends of a cable 
 ```ncl sample=company
 pixelcake> interface 8 native 20 on SW-Offices
 port 8 on SW-Offices: native VLAN is now 20
-  both ends of a cable should agree: with different native VLANs, untagged frames change VLAN
+  warning: port 1 on SW-Core, at the other end, puts untagged frames in VLAN 1: they change VLAN on this cable
 pixelcake> interface 1 native 10 on SW-Core
 port 1 on SW-Core: native VLAN is now 10
-  both ends of a cable should agree: with different native VLANs, untagged frames change VLAN
+  warning: port 8 on SW-Offices, at the other end, puts untagged frames in VLAN 20: they change VLAN on this cable
 pixelcake> trace Web-ERP from AP-Offices
 Tracing route to Web-ERP (192.168.30.30) from AP-Offices:
   1  ○ AP-Offices (AccessPoint)
@@ -201,14 +201,13 @@ The native VLAN matters here as well. The router reads an untagged frame as traf
 ```ncl continue
 pixelcake> interface 24 native 30 on SW-1
 port 24 on SW-1: native VLAN is now 30
-  both ends of a cable should agree: with different native VLANs, untagged frames change VLAN
+  warning: VLAN 30 now reaches R-1 untagged, on the address of port 1: sub-interface 1.30 no longer gets it
 pixelcake> ping PC-3 from Server-1
 Pinging PC-3 (192.168.20.10) from Server-1...
 Ping failed (blocked): request: Server-1 uses gateway 192.168.30.1, but R-1 port 1 is 192.168.1.1, outside its network 192.168.30.0
   dropped at: Server-1
 pixelcake> interface 24 native none on SW-1
 port 24 on SW-1: native VLAN is now 1 (the default)
-  both ends of a cable should agree: with different native VLANs, untagged frames change VLAN
 ```
 
 The port of a firewall takes sub-interfaces in the same way, each with its own security zone. A sub-interface cannot share a network with another interface of its device: an address that would put it on the network of a port, a card or another sub-interface is refused, in the window as in the terminal.
