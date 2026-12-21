@@ -72,6 +72,39 @@ export const dhcp: Dictionary['dhcp'] = {
     disabled: 'the card is disabled',
     noCable: 'no cable is attached to the card',
     noServer: 'no DHCP server answers on its network',
+    /**
+     * A broadcast storm keeps the request off the server: the devices of its
+     * loop, and the VLANs it takes down there (none: every VLAN)
+     */
+    storm: (devices: string[], vlans?: number[]) =>
+      `a broadcast storm${
+        !vlans || vlans.length === 0
+          ? ''
+          : vlans.length === 1
+            ? ` in VLAN ${vlans[0]}`
+            : ` in VLANs ${vlans.join(', ')}`
+      } on ${devices.join(', ')} (a loop without spanning tree) keeps its request ` +
+      'from the DHCP server',
+    /**
+     * Spanning tree blocks the end of a cable on the only way to the server:
+     * `end` names it (see blockedEnd); `vlan`, the VLAN that does not get
+     * through (none: the request, whatever its VLAN)
+     */
+    blocked: (end: string, vlan?: number) =>
+      `${vlan === undefined ? 'its request does' : `VLAN ${vlan} does`} not get to the DHCP server: ` +
+      `${end}, on the only way there, is blocked by spanning tree`,
+    /**
+     * The blocked end of a cable: by its port or its card, else by the device
+     * at the other end of the cable
+     */
+    blockedEnd: (end: { device: string; port?: number; card?: string; towards?: string }) =>
+      end.port !== undefined
+        ? `port ${end.port} of ${end.device}`
+        : end.card !== undefined
+          ? `card ${end.card} of ${end.device}`
+          : `the port of ${end.device} towards ${end.towards ?? 'another device'}`,
+    /** The cause is held back, and what holds it back is not known */
+    heldBackUnnamed: 'spanning tree or a broadcast storm keeps its request from the DHCP server',
     /** `server`: the device the cable goes to, when it is known */
     unattached: (server?: string) =>
       `the cable to ${server ?? 'the server'} is not assigned to one of its ports, ` +

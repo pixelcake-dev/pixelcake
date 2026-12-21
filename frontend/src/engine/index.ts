@@ -104,7 +104,7 @@ export {
   publications,
 } from './nat';
 export type { NatTranslation, NumberedForward, Publication } from './nat';
-export type { Unroutable } from './l2';
+export type { HeldBack, Unroutable } from './l2';
 
 export {
   leaseOf,

@@ -74,6 +74,40 @@ export const dhcp = {
     disabled: 'la scheda è disabilitata',
     noCable: 'alla scheda non è collegato nessun cavo',
     noServer: 'nessun server DHCP risponde sulla sua rete',
+    /**
+     * A broadcast storm keeps the request off the server: the devices of its
+     * loop, and the VLANs it takes down there (none: every VLAN)
+     */
+    storm: (devices: string[], vlans?: number[]) =>
+      `una tempesta di broadcast${
+        !vlans || vlans.length === 0
+          ? ''
+          : vlans.length === 1
+            ? ` nella VLAN ${vlans[0]}`
+            : ` nelle VLAN ${vlans.join(', ')}`
+      } su ${devices.join(', ')} (un anello senza spanning tree) tiene la sua richiesta ` +
+      'lontana dal server DHCP',
+    /**
+     * Spanning tree blocks the end of a cable on the only way to the server:
+     * `end` names it (see blockedEnd); `vlan`, the VLAN that does not get
+     * through (none: the request, whatever its VLAN)
+     */
+    blocked: (end: string, vlan?: number) =>
+      `${vlan === undefined ? 'la sua richiesta' : `la VLAN ${vlan}`} non arriva al server DHCP: ` +
+      `${end}, sull'unica strada, è bloccata dallo spanning tree`,
+    /**
+     * The blocked end of a cable: by its port or its card, else by the device
+     * at the other end of the cable
+     */
+    blockedEnd: (end: { device: string; port?: number; card?: string; towards?: string }) =>
+      end.port !== undefined
+        ? `la porta ${end.port} di ${end.device}`
+        : end.card !== undefined
+          ? `la scheda ${end.card} di ${end.device}`
+          : `la porta di ${end.device} verso ${end.towards ?? 'un altro apparato'}`,
+    /** The cause is held back, and what holds it back is not known */
+    heldBackUnnamed:
+      'lo spanning tree o una tempesta di broadcast tengono la sua richiesta lontana dal server DHCP',
     /** `server`: the device the cable goes to, when it is known */
     unattached: (server?: string) =>
       `il cavo verso ${server ?? 'il server'} non è assegnato a una delle sue porte: ` +

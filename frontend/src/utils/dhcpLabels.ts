@@ -25,6 +25,7 @@ import type {
   DhcpPoolState,
   DhcpResolution,
   DhcpUnserved,
+  HeldBack,
   PoolProblem,
 } from '@/engine';
 import { interfaceShortLabel } from '@/utils/interfaceLabels';
@@ -94,6 +95,23 @@ export function poolStatusText(state: DhcpPoolState): string {
   });
 }
 
+/**
+ * What keeps the request of a card off the DHCP server, in the words of the
+ * interface: a broadcast storm, or the end of a cable spanning tree blocks
+ */
+function heldBackText(held: HeldBack): string {
+  const words = getT().dhcp.unserved;
+  if (held.by === 'storm') return words.storm(held.devices, held.vlans);
+  const { iface } = held;
+  const end = words.blockedEnd({
+    device: held.device,
+    ...(iface?.kind === 'port' ? { port: iface.port.id } : {}),
+    ...(iface?.kind === 'nic' ? { card: iface.label } : {}),
+    ...(iface ? {} : { towards: held.towards }),
+  });
+  return words.blocked(end, held.vlan);
+}
+
 /** Why a card on DHCP has no address, in the words of the interface */
 export function unservedText(entry: DhcpUnserved, dhcp: DhcpResolution): string {
   const words = getT().dhcp.unserved;
@@ -107,6 +125,8 @@ export function unservedText(entry: DhcpUnserved, dhcp: DhcpResolution): string 
       return words.noCable;
     case 'no-server':
       return words.noServer;
+    case 'held-back':
+      return entry.heldBack ? heldBackText(entry.heldBack) : words.heldBackUnnamed;
     case 'unattached':
       return words.unattached(pool?.device.label);
     case 'unusable':

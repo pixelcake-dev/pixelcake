@@ -182,6 +182,19 @@ export interface L2Failure {
 /** A drop nobody reports: by a firewall, in a broadcast storm, by the Internet */
 export type SilentDrop = 'firewall' | 'storm' | 'unroutable';
 
+/**
+ * What keeps a broadcast off a listener it is for (see broadcastHeldBack),
+ * with what it takes to say it in any language: a storm, by the devices of
+ * its loop and the VLANs it takes down there (undefined: every VLAN); or
+ * the end of a cable that spanning tree blocks on the only way there, by
+ * the device it is on and its interface, or the device at the other end of
+ * the cable when the end is attached to none, with the VLAN that does not
+ * get through (undefined: the traffic, whatever its VLAN)
+ */
+export type HeldBack =
+  | { by: 'storm'; devices: string[]; vlans?: number[] }
+  | { by: 'spanning-tree'; device: string; iface?: DeviceInterface; towards?: string; vlan?: number };
+
 export type L2Result = L2Success | L2Failure;
 
 /** Everything one search found out */
@@ -793,12 +806,22 @@ function heldBack(request: L2Request, outcome: WalkOutcome, settle: Settle = () 
   return undefined;
 }
 
+/** What holds the frame back, where it drops, and why in English */
+type Hold = { reason: string; node: Node; held: HeldBack };
+
 /** The first storm on the way to `node`, and where it drops the frame */
-function stormOn(topo: Topology, node: Node): { reason: string; node: Node } | undefined {
+function stormOn(topo: Topology, node: Node): Hold | undefined {
   const tree = spanningTree(topo);
   for (const step of nodePath(node)) {
     const hit = stormAt(tree, step.device.id, step.vlan, step.frame.tag);
-    if (hit) return { reason: stormReason(hit.storm, hit.vlans), node: step };
+    if (!hit) continue;
+    const vlans = hit.vlans ?? hit.storm.vlans;
+    const devices = hit.storm.devices.map(device => device.label);
+    return {
+      reason: stormReason(hit.storm, hit.vlans),
+      node: step,
+      held: { by: 'storm', devices, ...(vlans ? { vlans } : {}) },
+    };
   }
   return undefined;
 }
@@ -808,7 +831,7 @@ function stormOn(topo: Topology, node: Node): { reason: string; node: Node } | u
  * is in there, and where the frame stops: at the device before the cable
  * when that is the blocked end, else at the one after it
  */
-function blockOn(request: L2Request, node: Node): { reason: string; node: Node } | undefined {
+function blockOn(request: L2Request, node: Node): Hold | undefined {
   const { topo, from } = request;
   const { blocked } = spanningTree(topo);
   for (const step of nodePath(node)) {
@@ -824,11 +847,19 @@ function blockOn(request: L2Request, node: Node): { reason: string; node: Node }
     const vlan =
       prev.vlan ?? frame.tag ?? frame.accessVlan ?? (declared.length === 1 ? declared[0] : undefined);
     const what = vlan === undefined ? 'the traffic does' : `VLAN ${vlan} does`;
+    const [owner, other] = end === near ? [prev.device, step.device] : [step.device, prev.device];
+    const iface = boundInterface(link, owner, end);
     return {
       reason:
         `${what} not get through: ${endName(topo, link, end)}, on the only way that carries it, ` +
         `is blocked by spanning tree`,
       node: end === near ? prev : step,
+      held: {
+        by: 'spanning-tree',
+        device: owner.label,
+        ...(iface ? { iface } : { towards: other.label }),
+        ...(vlan !== undefined ? { vlan } : {}),
+      },
     };
   }
   return undefined;
@@ -1003,15 +1034,16 @@ export function broadcastReach(
 
 /**
  * Why a broadcast (see broadcastReach) does not get to a listener it is
- * for: a storm, or a VLAN that spanning tree cuts off. Undefined when no
- * `wanted` listener would hear it without them either.
+ * for: a storm, or a VLAN that spanning tree cuts off, in English and as
+ * what holds it back. Undefined when no `wanted` listener would hear it
+ * without them either.
  */
 export function broadcastHeldBack(
   topo: Topology,
   from: NetworkDevice,
   egress: DeviceInterface | undefined,
   wanted: (listener: Listener) => boolean
-): string | undefined {
+): { reason: string; held: HeldBack } | undefined {
   const request = broadcastRequest(topo, from, egress);
   const outcome = walk(request);
   const otherwise = (without: 'blocks' | 'storms') =>
@@ -1020,11 +1052,12 @@ export function broadcastHeldBack(
   if (outcome.drops.some(drop => drop.storm)) {
     const node = otherwise('storms');
     const hit = node && stormOn(topo, node);
-    if (hit) return hit.reason;
+    if (hit) return { reason: hit.reason, held: hit.held };
   }
   if (!outcome.heldBack) return undefined;
   const node = otherwise('blocks');
-  return node && blockOn(request, node)?.reason;
+  const cut = node && blockOn(request, node);
+  return cut ? { reason: cut.reason, held: cut.held } : undefined;
 }
 
 function broadcastRequest(topo: Topology, from: NetworkDevice, egress: DeviceInterface | undefined): L2Request {
