@@ -106,9 +106,11 @@ interface Drop {
   /** True when a firewall crossed on the way denies it */
   firewall?: boolean;
   /**
-   * True when an addressed router refuses the frame at its own interface,
-   * as it arrives: the port switched off, no sub-interface for the VLAN of
-   * the frame or one switched off, no address for untagged traffic
+   * True when a router refuses the frame at its own interface, as it
+   * arrives: the port of an addressed router switched off, no sub-interface
+   * for the VLAN of the frame or one switched off, no address for untagged
+   * traffic; or, at the router that has the address the frame is for,
+   * tagged traffic on a port with no sub-interface, a VLAN mismatch
    */
   refused?: boolean;
 }
@@ -198,10 +200,11 @@ export interface L2Failure {
   /**
    * Set when the router the frame reached refused it at its own interface
    * (a port switched off, no sub-interface for the VLAN of the frame or one
-   * switched off, no address for untagged traffic), or when a router sits
-   * between a device and one it takes for a neighbour (a router does not
-   * pass traffic within one network): it never took the packet, as if it
-   * were down, and to the device that sent it nobody answered on its own
+   * switched off, no address for untagged traffic, tagged traffic on a port
+   * with no sub-interface, a VLAN mismatch at the router), or when a router
+   * sits between a device and one it takes for a neighbour (a router does
+   * not pass traffic within one network): it never took the packet, as if
+   * it were down, and to the device that sent it nobody answered on its own
    * network
    */
   refused?: boolean;
@@ -522,11 +525,15 @@ function walk(request: L2Request, without?: 'blocks' | 'storms'): WalkOutcome {
         seen.add(key);
         queue.push(entry);
       };
-      /** Take the frame if the VLAN allows it; true when the search is over */
-      const answer = (): boolean => {
+      /**
+       * Take the frame if the VLAN allows it; true when the search is over.
+       * `router`: the device is a router, which refuses at its own interface
+       * a frame of a VLAN it is not set up for (see Drop.refused)
+       */
+      const answer = (router = false): boolean => {
         const problem = endpointVlanProblem(child, senderVlans, from);
         if (problem) {
-          drop(child, problem);
+          drop(child, problem, router ? { refused: true } : {});
           return false;
         }
         outcome.found = child;
@@ -590,7 +597,7 @@ function walk(request: L2Request, without?: 'blocks' | 'storms'): WalkOutcome {
         child.arrival = entry.arrival;
         const owns = entry.arrival ? entry.arrival.ip === wantIp : ownedAddresses(next).includes(wantIp);
         if (owns) {
-          if (answer()) return outcome;
+          if (answer(true)) return outcome;
           continue;
         }
         outcome.routers.push(child);
@@ -606,7 +613,7 @@ function walk(request: L2Request, without?: 'blocks' | 'storms'): WalkOutcome {
       if (role === 'router') {
         // No interface addresses: answers on its device-level address, lets the rest through
         if (next.ip === wantIp) {
-          if (answer()) return outcome;
+          if (answer(true)) return outcome;
           continue;
         }
         outcome.candidates.push({

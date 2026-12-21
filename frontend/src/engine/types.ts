@@ -84,11 +84,12 @@ export interface TraceResult {
   /**
    * Set when the sender's own step ended at a router that refused the frame
    * at its own interface (a port switched off, no sub-interface for the VLAN
-   * of the frame or one switched off, no address for untagged traffic), or
-   * at a router in the way to a destination the sender took for a neighbour
-   * (a router does not pass traffic within one network): the router never
-   * took the packet, as if it were down, and the sender finds out by itself
-   * (see droppedAtHome in ./icmp)
+   * of the frame or one switched off, no address for untagged traffic,
+   * tagged traffic on a port with no sub-interface, a VLAN mismatch at the
+   * router), or at a router in the way to a destination the sender took for
+   * a neighbour (a router does not pass traffic within one network): the
+   * router never took the packet, as if it were down, and the sender finds
+   * out by itself (see droppedAtHome in ./icmp)
    */
   refusedAtInterface?: boolean;
   /**

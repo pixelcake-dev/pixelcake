@@ -972,6 +972,85 @@ describe('a router on a stick that refuses the frame of the sender at its own in
   });
 });
 
+describe('a router that refuses the frame of the sender for its VLAN', () => {
+  // (no sub-interfaces: port 1 is a plain port on the network of VLAN 20)
+  const plain = { subinterfaces: undefined, ip: '192.168.20.1' };
+
+  it.each([
+    [
+      'a plain port on the trunk, the commonest mistake',
+      routerOnAStick({ stick: plain }),
+      'R-1 receives traffic tagged VLAN 20 (port 24 on SW-1 is a trunk) and does not expect a tag',
+    ],
+    [
+      'put in another VLAN the old way, behind an access port of VLAN 20',
+      routerOnAStick({ stick: plain, router: { vlan: [30] }, trunk: { portType: 'access', vlan: 20 } }),
+      'VLAN mismatch: R-1 is in VLAN [30] but port 24 on SW-1 is an access port in VLAN 20',
+    ],
+    [
+      'with no interface addresses, answering on the address of the device',
+      routerOnAStick({ router: { ip: '192.168.20.1', ports: [port(1), port(2)] } }),
+      'R-1 receives traffic tagged VLAN 20 (port 24 on SW-1 is a trunk) and does not expect a tag',
+    ],
+  ] as const)('%s: nothing to add, as when the router is down', (_, t, reason) => {
+    const flow = planAndEvaluateFlow('ping', 'pc3', 'srv1', t);
+    expect(flow.failureReason).toBe(`request: ${reason}`);
+    expect(flow.legs[0].trace.hops.map(h => [h.label, h.status])).toEqual([
+      ['PC-3', 'forwarded'],
+      ['SW-1', 'forwarded'],
+      ['R-1', 'blocked'],
+    ]);
+    expect(flow.legs[0].trace.refusedAtInterface).toBe(true);
+    expect(flow.icmp).toBeUndefined();
+    expect(senderView(flow, t)).toEqual({ kind: 'local' });
+    const probes = traceroute(t, 'pc3', 'srv1');
+    expect(probes.hops).toEqual([]);
+    expect(probes.stopReason).toBe(reason);
+    // the router itself, pinged on that address, is the same
+    const gateway = planAndEvaluateFlow('ping', 'pc3', 'r1', t, { targetIp: '192.168.20.1' });
+    expect(gateway.failureReason).toBe(`request: ${reason}`);
+    expect(senderView(gateway, t)).toEqual({ kind: 'local' });
+  });
+
+  it('further on: the router that hands it the packet says the host is unreachable', () => {
+    // PC-9 ─ R-0 (192.168.20.254 on port 6 of SW-1, VLAN 20) ─ SW-1 ═ trunk ═ R-1 (plain port)
+    const t = routerOnAStick({
+      stick: plain,
+      devices: [
+        device({
+          id: 'r0',
+          label: 'R-0',
+          type: 'Router',
+          routes: [route('192.168.30.0/24', '192.168.20.1')],
+          ports: [port(1, { ip: '192.168.20.254', subnet: MASK }), port(2, { ip: '172.16.0.1', subnet: MASK })],
+        }),
+        host('pc9', '172.16.0.10', '172.16.0.1', { label: 'PC-9' }),
+      ],
+      connections: [
+        link('r0', 'sw1', { sourcePort: 1, targetPort: 6 }),
+        link('pc9', 'r0', { sourceNic: 'nic-1', targetPort: 2 }),
+      ],
+      switchPorts: [port(6, { vlan: 20 })],
+    });
+    const flow = planAndEvaluateFlow('ping', 'pc9', 'srv1', t);
+    expect(flow.failureReason).toBe(
+      'request: R-1 receives traffic tagged VLAN 20 (port 24 on SW-1 is a trunk) and does not expect a tag'
+    );
+    expect(flow.legs[0].trace.refusedAtInterface).toBeUndefined();
+    expect(flow.icmp).toMatchObject({ kind: 'host-unreachable', deviceId: 'r0', address: '172.16.0.1' });
+    expect(senderView(flow, t)).toEqual({
+      kind: 'icmp',
+      icmp: 'host-unreachable',
+      deviceId: 'r0',
+      address: '172.16.0.1',
+    });
+    const probes = traceroute(t, 'pc9', 'srv1');
+    expect(probes.hops.map(hop => [hop.kind, hop.deviceId, hop.address, hop.mark])).toEqual([
+      ['router', 'r0', '172.16.0.1', '!H'],
+    ]);
+  });
+});
+
 // ---------- the whole network ----------
 
 describe('the router on a stick of the documentation', () => {
