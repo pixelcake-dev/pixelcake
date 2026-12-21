@@ -1,12 +1,15 @@
 import React from 'react';
 import { Icon } from '@iconify/react';
 import { portSubinterfacesText, portVlanText } from '@/utils/portSummary';
+import { portsCarryAddress } from '@/utils/interfaceProblems';
 import { useVlanNames } from '@/utils/useVlanNames';
 import { useT } from '@/i18n';
 import type { Port } from '@/types/network';
 
 interface PortGridProps {
   ports: Port[];
+  /** Switch, Router, Firewall…: only the ports of a router or a firewall have sub-interfaces that count */
+  deviceType: string;
   selectedPortId: number | null;
   onPortSelect: (portId: number) => void;
   /** Port id → what it is linked to ("SW-Office (porta 8)"); only linked ports are present */
@@ -19,15 +22,20 @@ interface PortGridProps {
  * number, its name and its marks
  * Color coding: green (enabled/access), purple (trunk), gray (disabled)
  * A router or firewall port with sub-interfaces carries tagged frames, like a
- * trunk: it is drawn as one (letter T)
+ * trunk: it is drawn as one (letter T). On any other device the engine
+ * ignores them, and so does the grid
  * A link marker in the corner flags ports that have a connection attached
  * Resting the pointer on a port says its name, its VLAN (with the name the
  * project gave it) and what it is linked to
  */
-const PortGrid: React.FC<PortGridProps> = ({ ports, selectedPortId, onPortSelect, linkedPorts }) => {
+const PortGrid: React.FC<PortGridProps> = ({ ports, deviceType, selectedPortId, onPortSelect, linkedPorts }) => {
   const t = useT();
   const names = useVlanNames();
-  const isTrunk = (port: Port): boolean => port.portType === 'trunk' || (port.subinterfaces?.length ?? 0) > 0;
+  // (the same test as the engine's: sub-interfaces count on a router or a firewall only)
+  const subinterfacesCount = portsCarryAddress(deviceType);
+  const hasSubinterfaces = (port: Port): boolean =>
+    subinterfacesCount && (port.subinterfaces?.length ?? 0) > 0;
+  const isTrunk = (port: Port): boolean => port.portType === 'trunk' || hasSubinterfaces(port);
   const getPortStatusClass = (port: Port): string => {
     if (!port.enabled) return 'port-box-disabled';
     if (isTrunk(port)) return 'port-box-trunk';
@@ -46,7 +54,7 @@ const PortGrid: React.FC<PortGridProps> = ({ ports, selectedPortId, onPortSelect
         const linkedTo = linkedPorts?.get(port.id);
         const title = t.interfaces.grid.title(
           port.name || t.interfaces.port.defaultName(port.id),
-          portVlanText(port, ports, names) || portSubinterfacesText(port),
+          portVlanText(port, ports, names) || (subinterfacesCount ? portSubinterfacesText(port) : ''),
           linkedTo
         );
 

@@ -129,7 +129,9 @@ describe('the settings of a switch port', () => {
 describe('a port under the pointer', () => {
   const titleOf = (id: number) => screen.getByText(String(id), { selector: '.port-number' }).closest('button')?.title;
   const show = (ports: Port[], linked = new Map<number, string>()) =>
-    render(<PortGrid ports={ports} selectedPortId={null} onPortSelect={() => {}} linkedPorts={linked} />);
+    render(
+      <PortGrid ports={ports} deviceType="Switch" selectedPortId={null} onPortSelect={() => {}} linkedPorts={linked} />
+    );
 
   it('says its VLAN with its name, after its own name and before what it is linked to', () => {
     nameVlans(NAMES);

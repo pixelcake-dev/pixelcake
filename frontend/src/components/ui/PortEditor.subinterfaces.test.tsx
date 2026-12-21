@@ -332,7 +332,8 @@ describe('PortEditor — native VLAN of a trunk', () => {
 });
 
 describe('PortGrid — a port with sub-interfaces', () => {
-  const grid = (ports: Port[]) => render(<PortGrid ports={ports} selectedPortId={null} onPortSelect={() => {}} />);
+  const grid = (ports: Port[], deviceType = 'Router') =>
+    render(<PortGrid ports={ports} deviceType={deviceType} selectedPortId={null} onPortSelect={() => {}} />);
 
   it('is drawn as a trunk, with the letter T and the colour of one, and says how many it has', () => {
     grid([
@@ -355,5 +356,30 @@ describe('PortGrid — a port with sub-interfaces', () => {
   it('a disabled one stays grey', () => {
     grid([{ id: 1, enabled: false, portType: 'lan', subinterfaces: [{ vlan: 10 }] }]);
     expect(screen.getByRole('button')).toHaveClass('port-box-disabled');
+  });
+
+  it('on a switch they are ignored, as the engine ignores them: an access port stays one', () => {
+    grid(
+      [
+        { id: 1, enabled: true, portType: 'access', vlan: 10, subinterfaces: [{ vlan: 20 }] },
+        { id: 2, enabled: true, subinterfaces: [{ vlan: 30 }, { vlan: 40 }] },
+      ],
+      'Switch'
+    );
+    const [first, second] = screen.getAllByRole('button');
+    expect(first).toHaveClass('port-box-access');
+    expect(first).not.toHaveClass('port-box-trunk');
+    expect(first).toHaveTextContent(/^1A$/);
+    expect(first).toHaveAttribute('title', 'Porta 1 — VLAN 10');
+    // a port with no VLAN of its own says nothing of them under the pointer either
+    expect(second).not.toHaveClass('port-box-trunk');
+    expect(second).not.toHaveTextContent('T');
+    expect(second.getAttribute('title')).not.toMatch(/sottointerfacc/);
+  });
+
+  it('on a custom router type they count, as the engine counts them', () => {
+    grid([{ id: 1, enabled: true, subinterfaces: [{ vlan: 10 }] }], 'Edge Router');
+    expect(screen.getByRole('button')).toHaveClass('port-box-trunk');
+    expect(screen.getByRole('button')).toHaveAttribute('title', 'Porta 1 — 1 sottointerfaccia');
   });
 });

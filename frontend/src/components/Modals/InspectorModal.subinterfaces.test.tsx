@@ -266,6 +266,22 @@ describe('InspectorModal — the switch, and the cable', () => {
     expect(device('SW-1').ports?.find((port) => port.id === 24)?.nativeVlan).toBe(99);
   });
 
+  it('draws an access port of SW-1 as one, even with sub-interfaces a file left on it', () => {
+    // (a file may keep them on a switch, where the engine ignores them)
+    const switchPorts = device('SW-1').ports!.map((port) =>
+      port.id === 1 ? { ...port, subinterfaces: [{ vlan: 20 }] } : port
+    );
+    store().loadTopology(
+      store().devices.map((one) => (one.label === 'SW-1' ? { ...one, ports: switchPorts } : one)),
+      store().connections
+    );
+    openInspector('SW-1');
+    openTab(/^Porte/);
+    const first = within(document.querySelector('.port-grid') as HTMLElement).getAllByRole('button')[0];
+    expect(first).toHaveClass('port-box-access');
+    expect(first).not.toHaveTextContent('T');
+  });
+
   it('never offers a sub-interface as the end of a cable', async () => {
     const { default: ConnectionInspectorModal } = await import('./ConnectionInspectorModal');
     cleanup();
