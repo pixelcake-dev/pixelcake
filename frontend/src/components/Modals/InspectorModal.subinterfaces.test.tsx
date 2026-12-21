@@ -111,7 +111,7 @@ describe('InspectorModal — «Porte»', () => {
     openInspector('R-1');
     openTab(/^Porte/);
     selectPort(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Rimuovi Porta 1.10' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Elimina la sottointerfaccia 1.10' }));
     saveDevice();
     expect(device('R-1').ports?.[0].subinterfaces?.map((one) => one.vlan)).toEqual([20, 30]);
     expect(resolveDhcp({ devices: store().devices, connections: store().connections }).pools).toHaveLength(0);
@@ -248,7 +248,7 @@ describe('InspectorModal — «NAT»', () => {
     fireEvent.change(screen.getByLabelText("Indirizzo interno dell'inoltro 1"), { target: { value: '192.168.30.10' } });
     openTab(/^Porte/);
     selectPort(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Rimuovi Porta 1.30' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Elimina la sottointerfaccia 1.30' }));
     openTab(/^NAT/);
     expect(screen.getByText(/la porta 1 non ha la sottointerfaccia 1\.30/)).toBeInTheDocument();
     saveDevice();

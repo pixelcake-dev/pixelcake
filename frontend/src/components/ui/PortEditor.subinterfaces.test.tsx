@@ -170,10 +170,20 @@ describe('PortEditor — sub-interfaces', () => {
       { id: 1, enabled: true, subinterfaces: [{ vlan: 10 }, { vlan: 20 }] },
       'Router'
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Rimuovi Porta 1.10' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Elimina la sottointerfaccia 1.10' }));
     expect(port().subinterfaces).toEqual([{ vlan: 20 }]);
     expect(screen.queryByRole('group', { name: 'Porta 1.10' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Rimuovi Porta 1.20' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Elimina la sottointerfaccia 1.20' }));
+    expect(port().subinterfaces).toBeUndefined();
+  });
+
+  it('the bin says what it deletes, as the other bins of the window do', () => {
+    const { port } = renderEditor({ id: 1, enabled: true, subinterfaces: [{ vlan: 10 }] }, 'Router');
+    const bin = screen.getByRole('button', { name: 'Elimina la sottointerfaccia 1.10' });
+    expect(bin).toHaveAttribute('title', 'Elimina la sottointerfaccia');
+    // one with no VLAN yet is the new one of its port
+    fireEvent.change(row('Porta 1.10').getByLabelText('Numero VLAN'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Elimina la nuova sottointerfaccia della porta 1' }));
     expect(port().subinterfaces).toBeUndefined();
   });
 
@@ -196,7 +206,7 @@ describe('PortEditor — sub-interfaces', () => {
 });
 
 describe('PortEditor — each sub-interface keeps its own block', () => {
-  const removeFirst = () => fireEvent.click(screen.getByRole('button', { name: 'Rimuovi Porta 1.10' }));
+  const removeFirst = () => fireEvent.click(screen.getByRole('button', { name: 'Elimina la sottointerfaccia 1.10' }));
 
   it('removing one leaves the VLAN typed in the next where it was typed', () => {
     const { port } = renderEditor(

@@ -114,7 +114,10 @@ export const interfaces: Dictionary['interfaces'] = {
     add: 'Add a sub-interface',
     /** What a sub-interface is called: `Port 1.10` */
     heading: (id: number, vlan: string) => (vlan ? `Port ${id}.${vlan}` : `Port ${id}, new sub-interface`),
-    remove: (name: string) => `Remove ${name}`,
+    /** The bin of a sub-interface: what it says under the pointer, and read out with the name */
+    remove: 'Delete sub-interface',
+    removeNamed: (id: number, vlan: string) =>
+      vlan ? `Delete sub-interface ${id}.${vlan}` : `Delete the new sub-interface of port ${id}`,
     vlan: 'VLAN number',
     vlanHint: 'A number from 1 to 4094, the same on the trunk of the switch.',
     enabled: 'Sub-interface enabled',

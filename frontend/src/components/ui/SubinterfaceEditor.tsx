@@ -69,7 +69,8 @@ const SubinterfaceRow: React.FC<RowProps> = ({
   useEffect(() => {
     if (!Number.isNaN(sub.vlan) && vlanOfText(text) !== sub.vlan) setText(String(sub.vlan));
   }, [sub.vlan, text]);
-  const heading = words.heading(port.id, Number.isNaN(sub.vlan) ? '' : String(sub.vlan));
+  const vlanName = Number.isNaN(sub.vlan) ? '' : String(sub.vlan);
+  const heading = words.heading(port.id, vlanName);
   const id = `port-sub-${index}`;
   const parentOff = port.enabled === false;
 
@@ -84,8 +85,8 @@ const SubinterfaceRow: React.FC<RowProps> = ({
         <h5 className="text-sm font-semibold text-[var(--text-color)]">{heading}</h5>
         <button
           type="button"
-          aria-label={words.remove(heading)}
-          title={words.remove(heading)}
+          aria-label={words.removeNamed(port.id, vlanName)}
+          title={words.remove}
           className="p-1 rounded text-[var(--text-color-light)] hover:bg-[var(--bg-canvas)] hover:text-[var(--danger-color)]"
           onClick={onRemove}
         >

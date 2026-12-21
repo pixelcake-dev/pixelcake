@@ -112,7 +112,10 @@ export const interfaces = {
     add: 'Aggiungi una sottointerfaccia',
     /** What a sub-interface is called: `Porta 1.10` */
     heading: (id: number, vlan: string) => (vlan ? `Porta ${id}.${vlan}` : `Porta ${id}, nuova sottointerfaccia`),
-    remove: (name: string) => `Rimuovi ${name}`,
+    /** The bin of a sub-interface: what it says under the pointer, and read out with the name */
+    remove: 'Elimina la sottointerfaccia',
+    removeNamed: (id: number, vlan: string) =>
+      vlan ? `Elimina la sottointerfaccia ${id}.${vlan}` : `Elimina la nuova sottointerfaccia della porta ${id}`,
     vlan: 'Numero VLAN',
     vlanHint: 'Un numero da 1 a 4094, lo stesso del trunk dello switch.',
     enabled: 'Sottointerfaccia attiva',
