@@ -43,6 +43,7 @@ import {
   maskToPrefix,
   isL3Capable,
   isSwitchLike,
+  forwardingRole,
   isVlanAware,
   portVlanMode,
   describePortVlan,
@@ -2135,17 +2136,19 @@ function leaseLine(deviceId: string, nicId: string): TerminalLine {
 /**
  * What the other end of the cable of a trunk does with the frames of its
  * native VLAN, which cross untagged, when it does not keep them in that VLAN:
- * a port of a VLAN-aware switch that puts untagged frames in another VLAN, or
- * a router port with a sub-interface for that VLAN, which they now miss (an
- * untagged frame reaches the address of the port). Nothing when the two ends
- * agree, or when nothing is bound there.
+ * a port of a device that bridges and applies VLANs (a switch, or any device
+ * the engine forwards through as one) that puts untagged frames in another
+ * VLAN, or a router port with a sub-interface for that VLAN, which they now
+ * miss (an untagged frame reaches the address of the port). Nothing when the
+ * two ends agree, or when nothing is bound there.
  */
 function nativeVlanAtOtherEnd(device: NetworkDevice, portKey: string, vlan: number, topo: Topology): TerminalLine[] {
   const link = interfaceLinks(device, topo.devices, topo.connections).get(portKey);
   const peer = link?.peer;
   const far = link?.peerInterface;
   if (!peer || far?.kind !== 'port') return [];
-  if (isSwitchLike(peer)) {
+  const role = forwardingRole(peer);
+  if (role === 'bridge') {
     if (!isVlanAware(peer)) return [];
     const mode = portVlanMode(far.port);
     const untagged = mode.kind === 'trunk' ? mode.native : mode.vlan;
@@ -2154,7 +2157,7 @@ function nativeVlanAtOtherEnd(device: NetworkDevice, portKey: string, vlan: numb
       muted(`  warning: ${far.label} on ${peer.label}, at the other end, puts untagged frames in VLAN ${untagged}: they change VLAN on this cable`),
     ];
   }
-  if ((far.port.subinterfaces ?? []).some((sub) => sub.vlan === vlan)) {
+  if (role === 'router' && (far.port.subinterfaces ?? []).some((sub) => sub.vlan === vlan)) {
     return [
       muted(`  warning: VLAN ${vlan} now reaches ${peer.label} untagged, on the address of ${far.label}: sub-interface ${far.port.id}.${vlan} no longer gets it`),
     ];

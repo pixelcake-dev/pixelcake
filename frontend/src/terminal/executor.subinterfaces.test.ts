@@ -427,6 +427,28 @@ describe('interface <n> native <vlan> on a trunk', () => {
     ]);
   });
 
+  it('reads any device that bridges at the other end as the engine does, not only a switch', () => {
+    network().addDevice({
+      type: 'Bridge',
+      templateId: 'tpl-bridge',
+      label: 'BR-1',
+      ip: '',
+      subnet: '',
+      gateway: '',
+      position: { x: 0, y: 0 },
+      ports: [
+        { id: 1, enabled: true, portType: 'trunk' },
+        { id: 2, enabled: true, portType: 'access', vlan: 10 },
+      ],
+    });
+    expect(say('connect SW-1 to BR-1')).toEqual(['connected SW-1 (port 3) ↔ BR-1 (port 1)']);
+    say('interface 3 trunk all on SW-1');
+    expect(say('interface 3 native 99 on SW-1')).toEqual([
+      'port 3 on SW-1: native VLAN is now 99',
+      '  warning: port 1 on BR-1, at the other end, puts untagged frames in VLAN 1: they change VLAN on this cable',
+    ]);
+  });
+
   it('warns when the router at the other end has a sub-interface for that VLAN', () => {
     expect(say('interface 24 native 10 on SW-1')).toEqual([
       'port 24 on SW-1: native VLAN is now 10',

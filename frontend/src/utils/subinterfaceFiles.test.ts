@@ -121,6 +121,8 @@ describe('the version of a project file', () => {
     // a switch of a type of its own is a switch, a firewall routes
     expect(versionOf([switchWith('sw', [port(24, { portType: 'trunk', nativeVlan: 30 })], { mac, type: 'Core Switch' })])).toBe(2);
     expect(versionOf([router({ type: 'Edge Firewall' })])).toBe(2);
+    // the engine reads the native VLAN on every device that bridges, not only on a switch
+    expect(versionOf([switchWith('br', [port(1, { portType: 'trunk', nativeVlan: 30 })], { mac, type: 'Bridge' })])).toBe(2);
   });
 
   it('is 2 for a port forward that names a VLAN, and 1 for one that does not', () => {
