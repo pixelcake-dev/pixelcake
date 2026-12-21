@@ -480,6 +480,17 @@ describe('a frame reaching a port with sub-interfaces', () => {
     expect(result.failureReason).toBe('port 1.20 on R-1 is disabled');
   });
 
+  it('with its port switched off, names the port in both directions: that is the switch to flip', () => {
+    // (no default route: with one, R-1 would send the packet that way, as a real router does)
+    const t = routerOnAStick({ stick: { enabled: false }, router: { gateway: '' } });
+    expect(traceRoute('pc3', 'srv1', t).failureReason).toBe('port 1 on R-1 is disabled');
+    expect(traceRoute('r1', 'pc3', t).failureReason).toBe('port 1 on R-1 is disabled');
+    // a sub-interface switched off under a port that is on keeps its own name
+    const subs = stickSubs().map(sub => (sub.vlan === 20 ? { ...sub, enabled: false } : sub));
+    const one = routerOnAStick({ stick: { subinterfaces: subs }, router: { gateway: '' } });
+    expect(traceRoute('r1', 'pc3', one).failureReason).toBe('port 1.20 on R-1 is disabled');
+  });
+
   it('is checked against the gateway of the host by the sub-interface it arrives on', () => {
     const pc4 = staticHost('pc4', 'PC-4', '192.168.20.11', '192.168.20.254', 6, 20);
     const result = traceRoute('pc4', 'srv1', routerOnAStick(pc4));
@@ -505,6 +516,44 @@ describe('a frame reaching a port with sub-interfaces', () => {
     const undeclared = traceRoute('pc3', 'r1', routerOnAStick({ stick: { subinterfaces: undefined, ip: '192.168.20.1' } }));
     expect(undeclared.failureReason).toBe(
       'R-1 receives traffic tagged VLAN 20 (port 24 on SW-1 is a trunk) and does not expect a tag'
+    );
+  });
+
+  it('from a router put in a VLAN the old way, cabled straight to it, arrives on that sub-interface both ways', () => {
+    // R-2 declares VLAN 20 at device level: its frames count as tagged 20,
+    // as a switch trunk takes them, so ping works in both directions
+    const r2 = device({
+      id: 'r2',
+      label: 'R-2',
+      type: 'Router',
+      ip: '192.168.20.2',
+      vlan: [20],
+      ports: [port(1, { ip: '192.168.20.2', subnet: MASK })],
+    });
+    const t = routerOnAStick({ devices: [r2], connections: [link('r2', 'r1', { sourcePort: 1, targetPort: 3 })] });
+    const r1 = t.devices.find(d => d.id === 'r1')!;
+    const direct: Topology = {
+      ...t,
+      devices: t.devices.map(d =>
+        d.id === 'r1' ? { ...r1, ports: [...r1.ports!, port(3, { subinterfaces: [{ vlan: 20, ip: '192.168.20.1', subnet: MASK }] })] } : d
+      ),
+    };
+    // (the stick's own 1.20 is in the same network: take it off so port 3.20 is the only one)
+    const only: Topology = {
+      ...direct,
+      devices: direct.devices.map(d =>
+        d.id === 'r1'
+          ? { ...d, ports: d.ports!.map(p => (p.id === 1 ? { ...p, subinterfaces: stickSubs().filter(s => s.vlan !== 20) } : p)) }
+          : d
+      ),
+    };
+    expect(traceRoute('r2', 'r1', only, { targetIp: '192.168.20.1' }).verdict).toBe('success');
+    const ping = planAndEvaluateFlow('ping', 'r1', 'r2', only);
+    expect(ping.legs.map(leg => leg.trace.verdict)).toEqual(['success', 'success']);
+    // A VLAN the port has no sub-interface for is untagged, as before: the port itself takes it
+    const other = { ...only, devices: only.devices.map(d => (d.id === 'r2' ? { ...d, vlan: [40] } : d)) };
+    expect(traceRoute('r2', 'r1', other, { targetIp: '192.168.20.1' }).failureReason).toBe(
+      'port 3 on R-1 has no address for untagged traffic'
     );
   });
 });

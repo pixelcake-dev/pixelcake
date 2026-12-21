@@ -76,7 +76,7 @@ import type { NetworkDevice, ServiceName } from '@/types';
 import { isValidIP } from '@/utils/ipHelpers';
 import type { IcmpKind, IcmpOrigin, Topology, TraceResult, HopResult } from './types';
 import { devicesById, forwardingRole, isInternetLike, isPublicInternet } from './topology';
-import { interfacePhrase } from './interfaces';
+import { cabledInterface, interfacePhrase } from './interfaces';
 import type { DeviceInterface } from './interfaces';
 import {
   formatNetwork,
@@ -275,9 +275,12 @@ function decide(device: NetworkDevice, destinationIp: string, topo: Topology): D
     // The only way there leaves from an interface that is down
     const down = lookupRoute(table, destinationIp)?.out;
     if (down?.iface && !down.enabled) {
+      // A sub-interface is off when its port is: then the port is the one to name
+      const off =
+        down.iface.kind === 'sub' && down.iface.port.enabled === false ? cabledInterface(down.iface) : down.iface;
       return {
         kind: 'blocked',
-        reason: `${interfacePhrase(down.iface)} on ${device.label} is disabled`,
+        reason: `${interfacePhrase(off)} on ${device.label} is disabled`,
       };
     }
   }

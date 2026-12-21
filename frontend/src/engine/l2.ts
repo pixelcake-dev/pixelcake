@@ -41,7 +41,7 @@
  * Pure and deterministic: no React, no Zustand, no side effects.
  */
 
-import type { NetworkConnection, NetworkDevice } from '@/types';
+import type { NetworkConnection, NetworkDevice, Port } from '@/types';
 import { areSameNetwork, getNetworkAddress, isValidIP } from '@/utils/ipHelpers';
 import type { Topology } from './types';
 import { boundInterface, cabledInterface, hasSubInterfaces, listInterfaces, subInterfacesOf } from './interfaces';
@@ -257,24 +257,52 @@ function startFrame(request: L2Request): Frame {
 }
 
 /**
+ * The VLAN an untagged frame stands for at a port with sub-interfaces, when
+ * nothing VLAN-aware handled it and its sender declares VLANs at device
+ * level (the way a router was put in a VLAN before sub-interfaces): one of
+ * those VLANs that has a sub-interface there, as a switch trunk would take
+ * it (see enterBridge), and the one whose network holds `wantIp` first.
+ * Undefined when there is none: the frame is untagged.
+ */
+function declaredTag(
+  router: NetworkDevice,
+  port: Port,
+  frame: Frame,
+  declared: readonly number[],
+  wantIp: string
+): number | undefined {
+  if (frame.crossedAware || declared.length === 0) return undefined;
+  const subs = subInterfacesOf(router, port).filter(sub => declared.includes(sub.vlan));
+  if (subs.length === 0) return undefined;
+  const holding = isValidIP(wantIp)
+    ? subs.find(sub => isValidIP(sub.ip) && areSameNetwork(sub.ip, wantIp, sub.subnet || '255.255.255.0'))
+    : undefined;
+  return (holding ?? subs[0]).vlan;
+}
+
+/**
  * The interface of an addressed router a frame arrives on by the port `far`,
  * or the reason the router drops it. On a port with sub-interfaces the VLAN
  * tag decides: tagged, the sub-interface of that VLAN; untagged, the port
- * itself, whose address is the untagged network. Any other port, or an end
+ * itself, whose address is the untagged network (unless its sender declares
+ * the VLAN of a sub-interface: see declaredTag). Any other port, or an end
  * not attached (undefined), is the arrival as it is.
  */
 function routerArrival(
   router: NetworkDevice,
   far: DeviceInterface | undefined,
-  frame: Frame
+  frame: Frame,
+  declared: readonly number[],
+  wantIp: string
 ): { arrival: DeviceInterface | undefined } | { reason: string } {
   if (far?.kind !== 'port' || !hasSubInterfaces(router, far.port)) return { arrival: far };
-  if (frame.tag === undefined) {
+  const tag = frame.tag ?? declaredTag(router, far.port, frame, declared, wantIp);
+  if (tag === undefined) {
     if (far.ip === '') return { reason: `${interfaceOn(far, router)} has no address for untagged traffic` };
     return { arrival: far };
   }
-  const sub = subInterfacesOf(router, far.port).find(candidate => candidate.vlan === frame.tag);
-  if (!sub) return { reason: `${router.label} has no sub-interface for VLAN ${frame.tag} on ${far.label}` };
+  const sub = subInterfacesOf(router, far.port).find(candidate => candidate.vlan === tag);
+  if (!sub) return { reason: `${router.label} has no sub-interface for VLAN ${tag} on ${far.label}` };
   if (!sub.enabled) return { reason: `${interfaceOn(sub, router)} is disabled` };
   return { arrival: sub };
 }
@@ -531,7 +559,7 @@ function walk(request: L2Request, without?: 'blocks' | 'storms'): WalkOutcome {
 
       if (role === 'router' && hasInterfaceAddresses(next)) {
         // On a port with sub-interfaces the VLAN tag says which one the frame arrives on
-        const entry = routerArrival(next, far, child.frame);
+        const entry = routerArrival(next, far, child.frame, senderVlans, wantIp);
         if ('reason' in entry) {
           drop(child, entry.reason);
           continue;
