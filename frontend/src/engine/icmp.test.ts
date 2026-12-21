@@ -607,6 +607,23 @@ describe('NAT on the way of the error', () => {
     }
   });
 
+  it('from a router behind a port forward, to a sender inside that aims at the published address, is translated too', () => {
+    // PC-in sits behind FW too, and pings the server at its public address (hairpin)
+    const base = published({
+      fw: { ports: [port(1, { ip: '203.0.113.2', nat: true }), port(2, { ip: '10.0.0.1' }), port(4, { ip: '10.0.2.1' })] },
+    });
+    const inside = topo(
+      [...base.devices, host('pcin', '10.0.2.10', '10.0.2.1', { label: 'PC-in' })],
+      [...base.connections, link('fw', 'pcin', { sourcePort: 4, targetNic: 'nic-1' })]
+    );
+    const t = cut(inside, 'rin--srv');
+    const flow = planAndEvaluateFlow('ping', 'pcin', 'srv', t, { targetIp: '203.0.113.2' });
+    expect(flow.icmp).toMatchObject({ kind: 'net-unreachable', deviceId: 'rin', address: '10.0.0.2' });
+    expect(ids(flow.icmp?.trace)).toEqual(['rin', 'fw', 'pcin']);
+    expect(flow.icmp?.trace.seenSourceIp).toBe('203.0.113.2');
+    expect(senderView(flow, t)).toEqual({ kind: 'icmp', icmp: 'net-unreachable', deviceId: 'rin', address: '203.0.113.2' });
+  });
+
   it('translates it back to the sender behind it', () => {
     const t = edge();
     const flow = planAndEvaluateFlow('ping', 'pc1', 'srv', t);

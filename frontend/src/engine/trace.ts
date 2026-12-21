@@ -702,8 +702,9 @@ function follow(sourceId: string, targetId: string, drawing: Topology, options: 
      * was sent to; an ICMP error about a flow the device translated, sent by
      * a router behind it, takes the address the flow has outside, whatever
      * way it leaves the device (as real NAT devices do: RFC 5508, the
-     * translation belongs to the flow, not to a port), while one that goes
-     * back in to the device the flow came from keeps its source; a new flow
+     * translation belongs to the flow, not to a port), unless it is addressed
+     * to the address the flow has on either side of the device (an error
+     * going back to a sender behind a masquerade keeps its source); a new flow
      * that leaves by a port with NAT takes the address of that port, and the
      * device remembers it.
      */
