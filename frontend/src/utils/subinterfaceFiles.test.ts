@@ -15,7 +15,10 @@ import {
   projectFileVersion,
   serializeProject,
 } from './projectFile';
+import { normalizeBindings } from '@/engine';
 import { generateYaml } from './exportYaml';
+import { firstInterfaceProblem, subinterfaceProblems } from './interfaceProblems';
+import fixtureText from '../../../documentation/fixtures/building-router-on-a-stick.pixelcake.json?raw';
 import { parseYamlTopology } from './importYaml';
 
 const MASK = '255.255.255.0';
@@ -345,5 +348,97 @@ describe('sub-interfaces through YAML', () => {
     const result = parseYamlTopology(yaml);
     expect(result.warnings).toEqual([]);
     expect(result.connections).toHaveLength(1);
+  });
+});
+
+describe('the fixture of the router on a stick', () => {
+  const result = parseProjectFile(fixtureText);
+  const project = result.ok ? result.project : undefined;
+  const devices = project?.canvases[0].devices ?? [];
+  const connections = project?.canvases[0].connections ?? [];
+  const byLabel = (label: string) => devices.find(d => d.label === label)!;
+
+  it('opens with no warning, as version 2, and is what saving it again writes', () => {
+    expect(result).toMatchObject({ ok: true, warnings: [] });
+    expect(project?.version).toBe(2);
+    expect(serializeProject(project!)).toBe(fixtureText.replace(/\r\n/g, '\n'));
+  });
+
+  it('has the router of the plan: a trunk port with three sub-interfaces, and the Internet port with NAT', () => {
+    const r1 = byLabel('R-1');
+    expect(r1.type).toBe('Router');
+    expect(r1.gateway).toBe('203.0.113.1');
+    const [trunk, wan] = r1.ports!;
+    expect(trunk).toMatchObject({ id: 1, name: 'Trunk to SW-1', ip: '192.168.1.1', subnet: MASK });
+    expect(trunk.subinterfaces).toEqual([
+      {
+        vlan: 10,
+        ip: '192.168.10.1',
+        subnet: MASK,
+        dhcpServer: { start: '192.168.10.100', end: '192.168.10.199', gateway: '192.168.10.1' },
+      },
+      { vlan: 20, ip: '192.168.20.1', subnet: MASK },
+      { vlan: 30, ip: '192.168.30.1', subnet: MASK },
+    ]);
+    expect(wan).toMatchObject({ id: 2, name: 'To the Internet', ip: '203.0.113.2', subnet: '255.255.255.252', nat: true });
+  });
+
+  it('has the switch, with its trunk to the router and an access port for each VLAN', () => {
+    const sw = byLabel('SW-1');
+    expect(sw).toMatchObject({ ip: '192.168.1.2', subnet: MASK, gateway: '192.168.1.1' });
+    const vlanOf = (id: number) => sw.ports!.find(p => p.id === id)?.vlan;
+    expect([1, 2, 5, 9].map(vlanOf)).toEqual([10, 10, 20, 30]);
+    expect(sw.ports!.find(p => p.id === 24)).toMatchObject({ portType: 'trunk' });
+    expect(sw.ports!.find(p => p.id === 24)?.vlan).toBeUndefined();
+    expect(sw.ports!.find(p => p.id === 24)?.nativeVlan).toBeUndefined();
+  });
+
+  it('has the Internet at the other end of the router, and hosts as described', () => {
+    expect(byLabel('Internet')).toMatchObject({ type: 'Cloud', ip: '203.0.113.1', subnet: '255.255.255.252' });
+    for (const name of ['PC-1', 'PC-2']) expect(byLabel(name).nics?.[0].dhcp).toBe(true);
+    expect(byLabel('PC-3').nics?.[0]).toMatchObject({ ip: '192.168.20.10', gateway: '192.168.20.1' });
+    expect(byLabel('Server-1')).toMatchObject({ type: 'Server', templateId: 'tpl-webserver' });
+    expect(byLabel('Server-1').nics?.[0]).toMatchObject({ ip: '192.168.30.10', gateway: '192.168.30.1' });
+  });
+
+  it('has every cable end bound to its port or card', () => {
+    expect(connections).toHaveLength(6);
+    for (const c of connections) {
+      expect(Boolean(c.sourcePort) !== Boolean(c.sourceNic)).toBe(true);
+      expect(Boolean(c.targetPort) !== Boolean(c.targetNic)).toBe(true);
+    }
+    expect(normalizeBindings(devices, connections)).toEqual(connections);
+  });
+
+  it('is laid out cleanly: on the grid, no two devices on one place, the trunk above the hosts', () => {
+    const places = devices.map(d => d.position);
+    for (const { x, y } of places) {
+      expect(x % 20).toBe(0);
+      expect(y % 20).toBe(0);
+    }
+    expect(new Set(places.map(p => `${p.x},${p.y}`)).size).toBe(devices.length);
+    expect(byLabel('Internet').position.y).toBeLessThan(byLabel('R-1').position.y);
+    expect(byLabel('R-1').position.y).toBeLessThan(byLabel('SW-1').position.y);
+    expect(byLabel('SW-1').position.y).toBeLessThan(byLabel('PC-1').position.y);
+  });
+
+  it('has nothing the checks of the window would refuse', () => {
+    const r1 = byLabel('R-1');
+    expect(firstInterfaceProblem(r1.type, r1.ports!, r1.nics ?? [])).toBeUndefined();
+    const trunk = r1.ports![0];
+    trunk.subinterfaces!.forEach((_, index) =>
+      expect(subinterfaceProblems(r1.type, r1.ports!, trunk, index)).toEqual({})
+    );
+    const sw = byLabel('SW-1');
+    expect(firstInterfaceProblem(sw.type, sw.ports!, [])).toBeUndefined();
+  });
+
+  it('goes through YAML and comes back the same', () => {
+    const yaml = generateYaml(devices, connections);
+    expect(yaml).not.toMatch(/interface: \d+\.\d/);
+    const again = parseYamlTopology(yaml);
+    expect(again.warnings).toEqual([]);
+    const routerAgain = again.devices.find(d => d.label === 'R-1');
+    expect(routerAgain?.ports?.[0].subinterfaces).toEqual(byLabel('R-1').ports![0].subinterfaces);
   });
 });

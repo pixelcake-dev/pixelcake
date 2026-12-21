@@ -1,0 +1,467 @@
+{
+  "format": "pixelcake-project",
+  "version": 2,
+  "name": "Router on a stick",
+  "description": "",
+  "savedAt": "2026-12-21T00:00:00.000Z",
+  "settings": {
+    "ipClass": "192.168.1.0",
+    "subnet": "255.255.255.0",
+    "gateway": "192.168.1.1",
+    "emailMode": "auto"
+  },
+  "activeCanvasId": "canvas-1",
+  "canvases": [
+    {
+      "id": "canvas-1",
+      "name": "Canvas 1",
+      "devices": [
+        {
+          "id": "internet",
+          "type": "Cloud",
+          "templateId": "tpl-cloud",
+          "label": "Internet",
+          "ip": "203.0.113.1",
+          "subnet": "255.255.255.252",
+          "gateway": "",
+          "position": {
+            "x": 400,
+            "y": 0
+          },
+          "nics": [
+            {
+              "id": "nic-1",
+              "name": "eth0",
+              "enabled": true,
+              "speed": "auto",
+              "ip": "203.0.113.1",
+              "subnet": "255.255.255.252",
+              "gateway": "",
+              "mac": "02:00:CB:00:71:01"
+            }
+          ]
+        },
+        {
+          "id": "r-1",
+          "type": "Router",
+          "templateId": "tpl-router",
+          "label": "R-1",
+          "ip": "192.168.1.1",
+          "subnet": "255.255.255.0",
+          "gateway": "203.0.113.1",
+          "vendor": "",
+          "location": "",
+          "position": {
+            "x": 400,
+            "y": 180
+          },
+          "portCount": 4,
+          "ports": [
+            {
+              "id": 1,
+              "name": "Trunk to SW-1",
+              "enabled": true,
+              "speed": "auto",
+              "portType": "lan",
+              "ip": "192.168.1.1",
+              "subnet": "255.255.255.0",
+              "subinterfaces": [
+                {
+                  "vlan": 10,
+                  "ip": "192.168.10.1",
+                  "subnet": "255.255.255.0",
+                  "dhcpServer": {
+                    "start": "192.168.10.100",
+                    "end": "192.168.10.199",
+                    "gateway": "192.168.10.1"
+                  }
+                },
+                {
+                  "vlan": 20,
+                  "ip": "192.168.20.1",
+                  "subnet": "255.255.255.0"
+                },
+                {
+                  "vlan": 30,
+                  "ip": "192.168.30.1",
+                  "subnet": "255.255.255.0"
+                }
+              ]
+            },
+            {
+              "id": 2,
+              "name": "To the Internet",
+              "enabled": true,
+              "speed": "auto",
+              "portType": "wan",
+              "ip": "203.0.113.2",
+              "subnet": "255.255.255.252",
+              "nat": true
+            },
+            {
+              "id": 3,
+              "enabled": true,
+              "speed": "auto",
+              "portType": "lan"
+            },
+            {
+              "id": 4,
+              "enabled": true,
+              "speed": "auto",
+              "portType": "lan"
+            }
+          ]
+        },
+        {
+          "id": "sw-1",
+          "type": "Switch",
+          "templateId": "tpl-switch",
+          "label": "SW-1",
+          "ip": "192.168.1.2",
+          "subnet": "255.255.255.0",
+          "gateway": "192.168.1.1",
+          "vendor": "",
+          "location": "",
+          "position": {
+            "x": 400,
+            "y": 360
+          },
+          "mac": "02:00:C0:A8:01:02",
+          "portCount": 24,
+          "ports": [
+            {
+              "id": 1,
+              "enabled": true,
+              "speed": "auto",
+              "vlan": 10,
+              "portType": "access"
+            },
+            {
+              "id": 2,
+              "enabled": true,
+              "speed": "auto",
+              "vlan": 10,
+              "portType": "access"
+            },
+            {
+              "id": 3,
+              "enabled": true,
+              "speed": "auto",
+              "portType": "access"
+            },
+            {
+              "id": 4,
+              "enabled": true,
+              "speed": "auto",
+              "portType": "access"
+            },
+            {
+              "id": 5,
+              "enabled": true,
+              "speed": "auto",
+              "vlan": 20,
+              "portType": "access"
+            },
+            {
+              "id": 6,
+              "enabled": true,
+              "speed": "auto",
+              "portType": "access"
+            },
+            {
+              "id": 7,
+              "enabled": true,
+              "speed": "auto",
+              "portType": "access"
+            },
+            {
+              "id": 8,
+              "enabled": true,
+              "speed": "auto",
+              "portType": "access"
+            },
+            {
+              "id": 9,
+              "enabled": true,
+              "speed": "auto",
+              "vlan": 30,
+              "portType": "access"
+            },
+            {
+              "id": 10,
+              "enabled": true,
+              "speed": "auto",
+              "portType": "access"
+            },
+            {
+              "id": 11,
+              "enabled": true,
+              "speed": "auto",
+              "portType": "access"
+            },
+            {
+              "id": 12,
+              "enabled": true,
+              "speed": "auto",
+              "portType": "access"
+            },
+            {
+              "id": 13,
+              "enabled": true,
+              "speed": "auto",
+              "portType": "access"
+            },
+            {
+              "id": 14,
+              "enabled": true,
+              "speed": "auto",
+              "portType": "access"
+            },
+            {
+              "id": 15,
+              "enabled": true,
+              "speed": "auto",
+              "portType": "access"
+            },
+            {
+              "id": 16,
+              "enabled": true,
+              "speed": "auto",
+              "portType": "access"
+            },
+            {
+              "id": 17,
+              "enabled": true,
+              "speed": "auto",
+              "portType": "access"
+            },
+            {
+              "id": 18,
+              "enabled": true,
+              "speed": "auto",
+              "portType": "access"
+            },
+            {
+              "id": 19,
+              "enabled": true,
+              "speed": "auto",
+              "portType": "access"
+            },
+            {
+              "id": 20,
+              "enabled": true,
+              "speed": "auto",
+              "portType": "access"
+            },
+            {
+              "id": 21,
+              "enabled": true,
+              "speed": "auto",
+              "portType": "access"
+            },
+            {
+              "id": 22,
+              "enabled": true,
+              "speed": "auto",
+              "portType": "access"
+            },
+            {
+              "id": 23,
+              "enabled": true,
+              "speed": "auto",
+              "portType": "access"
+            },
+            {
+              "id": 24,
+              "name": "Trunk to R-1",
+              "enabled": true,
+              "speed": "auto",
+              "portType": "trunk"
+            }
+          ]
+        },
+        {
+          "id": "pc-1",
+          "type": "PC",
+          "templateId": "tpl-pc",
+          "label": "PC-1",
+          "ip": "",
+          "subnet": "",
+          "gateway": "",
+          "position": {
+            "x": 100,
+            "y": 560
+          },
+          "nics": [
+            {
+              "id": "nic-1",
+              "name": "eth0",
+              "enabled": true,
+              "speed": "auto",
+              "ip": "",
+              "subnet": "",
+              "gateway": "",
+              "dhcp": true,
+              "mac": "02:00:C0:A8:0A:01"
+            }
+          ]
+        },
+        {
+          "id": "pc-2",
+          "type": "PC",
+          "templateId": "tpl-pc",
+          "label": "PC-2",
+          "ip": "",
+          "subnet": "",
+          "gateway": "",
+          "position": {
+            "x": 300,
+            "y": 560
+          },
+          "nics": [
+            {
+              "id": "nic-1",
+              "name": "eth0",
+              "enabled": true,
+              "speed": "auto",
+              "ip": "",
+              "subnet": "",
+              "gateway": "",
+              "dhcp": true,
+              "mac": "02:00:C0:A8:0A:02"
+            }
+          ]
+        },
+        {
+          "id": "pc-3",
+          "type": "PC",
+          "templateId": "tpl-pc",
+          "label": "PC-3",
+          "ip": "192.168.20.10",
+          "subnet": "255.255.255.0",
+          "gateway": "192.168.20.1",
+          "position": {
+            "x": 500,
+            "y": 560
+          },
+          "nics": [
+            {
+              "id": "nic-1",
+              "name": "eth0",
+              "enabled": true,
+              "speed": "auto",
+              "ip": "192.168.20.10",
+              "subnet": "255.255.255.0",
+              "gateway": "192.168.20.1",
+              "mac": "02:00:C0:A8:14:0A"
+            }
+          ]
+        },
+        {
+          "id": "server-1",
+          "type": "Server",
+          "templateId": "tpl-webserver",
+          "label": "Server-1",
+          "ip": "192.168.30.10",
+          "subnet": "255.255.255.0",
+          "gateway": "192.168.30.1",
+          "position": {
+            "x": 700,
+            "y": 560
+          },
+          "nics": [
+            {
+              "id": "nic-1",
+              "name": "eth0",
+              "enabled": true,
+              "speed": "auto",
+              "ip": "192.168.30.10",
+              "subnet": "255.255.255.0",
+              "gateway": "192.168.30.1",
+              "mac": "02:00:C0:A8:1E:0A"
+            }
+          ]
+        }
+      ],
+      "connections": [
+        {
+          "id": "link-pc-1",
+          "source": "pc-1",
+          "target": "sw-1",
+          "sourceHandle": "top",
+          "targetHandle": "bottom",
+          "sourceNic": "nic-1",
+          "targetPort": 1,
+          "type": "access",
+          "bandwidth": "1 Gbps"
+        },
+        {
+          "id": "link-pc-2",
+          "source": "pc-2",
+          "target": "sw-1",
+          "sourceHandle": "top",
+          "targetHandle": "bottom",
+          "sourceNic": "nic-1",
+          "targetPort": 2,
+          "type": "access",
+          "bandwidth": "1 Gbps"
+        },
+        {
+          "id": "link-pc-3",
+          "source": "pc-3",
+          "target": "sw-1",
+          "sourceHandle": "top",
+          "targetHandle": "bottom",
+          "sourceNic": "nic-1",
+          "targetPort": 5,
+          "type": "access",
+          "bandwidth": "1 Gbps"
+        },
+        {
+          "id": "link-server-1",
+          "source": "server-1",
+          "target": "sw-1",
+          "sourceHandle": "top",
+          "targetHandle": "bottom",
+          "sourceNic": "nic-1",
+          "targetPort": 9,
+          "type": "access",
+          "bandwidth": "1 Gbps"
+        },
+        {
+          "id": "link-trunk",
+          "source": "sw-1",
+          "target": "r-1",
+          "sourceHandle": "top",
+          "targetHandle": "bottom",
+          "sourcePort": 24,
+          "targetPort": 1,
+          "type": "uplink",
+          "bandwidth": "1 Gbps"
+        },
+        {
+          "id": "link-internet",
+          "source": "r-1",
+          "target": "internet",
+          "sourceHandle": "top",
+          "targetHandle": "bottom",
+          "sourcePort": 2,
+          "targetNic": "nic-1",
+          "type": "uplink",
+          "bandwidth": "1 Gbps"
+        }
+      ],
+      "viewport": {
+        "x": 0,
+        "y": 0,
+        "zoom": 1
+      },
+      "deviceCounter": 7,
+      "connectionCounter": 6
+    }
+  ],
+  "templates": {
+    "devices": [],
+    "connections": []
+  }
+}
