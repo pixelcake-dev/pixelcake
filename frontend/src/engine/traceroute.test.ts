@@ -186,6 +186,14 @@ describe('traceroute dropped where nobody says so', () => {
     expect(result.verdict).toBe('blocked');
     expect(result.stopReason).toBe('no default gateway configured on PC-1');
   });
+
+  it('a gateway that refuses the probe at its own interface: no hop at all, as when it is down', () => {
+    const t = routed({ r1: { ports: [port(1, { ip: '192.168.10.1', enabled: false }), port(2, { ip: '10.0.0.1' })] } });
+    const result = traceroute(t, 'pc1', 'pc2');
+    expect(result.hops).toEqual([]);
+    expect(result.verdict).toBe('blocked');
+    expect(result.stopReason).toBe('port 1 on R1 is disabled');
+  });
 });
 
 describe('traceroute across the Internet', () => {

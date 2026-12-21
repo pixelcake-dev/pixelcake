@@ -104,6 +104,12 @@ interface Drop {
   storm?: boolean;
   /** True when a firewall crossed on the way denies it */
   firewall?: boolean;
+  /**
+   * True when an addressed router refuses the frame at its own interface,
+   * as it arrives: the port switched off, no sub-interface for the VLAN of
+   * the frame or one switched off, no address for untagged traffic
+   */
+  refused?: boolean;
 }
 
 /** A device crossed on the way, with what to say about it */
@@ -188,6 +194,13 @@ export interface L2Failure {
    * Internet refused it for a private address (see TraceResult.icmpFrom)
    */
   silent?: SilentDrop;
+  /**
+   * Set when the router the frame reached refused it at its own interface
+   * (a port switched off, no sub-interface for the VLAN of the frame or one
+   * switched off, no address for untagged traffic): it never took the
+   * packet, as if it were down
+   */
+  refused?: boolean;
 }
 
 /** A drop nobody reports: by a firewall, in a broadcast storm, by the Internet */
@@ -438,8 +451,8 @@ function walk(request: L2Request, without?: 'blocks' | 'storms'): WalkOutcome {
         continue;
       }
 
-      const drop = (at: Node, reason: string, unroutable?: Unroutable) =>
-        outcome.drops.push({ node: at, reason, link: connection, unroutable });
+      const drop = (at: Node, reason: string, more: Pick<Drop, 'unroutable' | 'refused'> = {}) =>
+        outcome.drops.push({ node: at, reason, link: connection, ...more });
 
       // ── simulated failures: a cut cable, a device that is down ──────────
       const broken = linkDownReason(topo, connection, device, next);
@@ -487,12 +500,13 @@ function walk(request: L2Request, without?: 'blocks' | 'storms'): WalkOutcome {
         unbound: unboundNote(device, near, next, far),
       };
       outcome.reached.add(next.id);
+      const role = forwardingRole(next);
       if (far && !far.enabled) {
-        drop(child, `${interfaceOn(far, next)} is disabled`);
+        const refused = role === 'router' && hasInterfaceAddresses(next);
+        drop(child, `${interfaceOn(far, next)} is disabled`, refused ? { refused } : {});
         continue;
       }
 
-      const role = forwardingRole(next);
       const enqueue = (entry: Node) => {
         const key = stateKey(entry);
         if (seen.has(key)) return;
@@ -561,7 +575,7 @@ function walk(request: L2Request, without?: 'blocks' | 'storms'): WalkOutcome {
         // On a port with sub-interfaces the VLAN tag says which one the frame arrives on
         const entry = routerArrival(next, far, child.frame, senderVlans, wantIp);
         if ('reason' in entry) {
-          drop(child, entry.reason);
+          drop(child, entry.reason, { refused: true });
           continue;
         }
         child.arrival = entry.arrival;
@@ -603,7 +617,7 @@ function walk(request: L2Request, without?: 'blocks' | 'storms'): WalkOutcome {
         // The Internet carries public addresses only
         const refused = isPublicInternet(next) ? privateAddressProblem(request, next) : undefined;
         if (refused) {
-          drop(child, refused.reason, refused.unroutable);
+          drop(child, refused.reason, { unroutable: refused.unroutable });
           continue;
         }
         // An address beyond the symbol the packet is for (the mailbox of a
@@ -772,7 +786,9 @@ function dropFailure(topo: Topology, drop: Drop): L2Failure {
       : drop.firewall
         ? 'firewall'
         : undefined;
-  return failure(topo, drop.reason, drop.node, drop.unroutable, silent);
+  const result = failure(topo, drop.reason, drop.node, drop.unroutable, silent);
+  if (drop.refused) result.refused = true;
+  return result;
 }
 
 /**

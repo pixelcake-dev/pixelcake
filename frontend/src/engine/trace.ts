@@ -787,6 +787,9 @@ function follow(sourceId: string, targetId: string, drawing: Topology, options: 
     }
     const failed = record(current, hopNotes, result);
     if (failed) {
+      // The router the sender hands the packet to refuses it at its own
+      // interface: to the sender, the same as that router being down
+      if (isSource && !result.ok && result.refused) return { ...failed, refusedAtInterface: true };
       // A router that cannot get the packet across says so, unless what
       // stopped it on the way tells nobody (see L2Failure.silent). Its own
       // way out being down is a route it no longer has

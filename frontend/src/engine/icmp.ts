@@ -122,7 +122,9 @@ export function icmpAnimation(flow: FlowResult): { path: string[]; links: string
  * True when a packet was dropped at its sender, or on the sender's own
  * network before any router: no device from the one after the sender to the
  * one that dropped it is a router or a firewall, nor an Internet or Cloud
- * symbol (it stands for routers that are not drawn). These are the drops a
+ * symbol (it stands for routers that are not drawn). A router that refused
+ * the frame at its own interface (see TraceResult.refusedAtInterface) never
+ * took the packet: it counts as one that is down. These are the drops a
  * computer finds out by itself: no gateway, no address, nobody answering on
  * its network.
  */
@@ -130,7 +132,7 @@ export function droppedAtHome(trace: TraceResult, topo: Topology): boolean {
   const at = trace.hops.findIndex(hop => hop.status === 'blocked');
   if (at < 0) return false;
   const byId = devicesById(topo);
-  return trace.hops.slice(1, at + 1).every(hop => {
+  return trace.hops.slice(1, trace.refusedAtInterface ? at : at + 1).every(hop => {
     const device = byId.get(hop.deviceId);
     return device === undefined || (forwardingRole(device) !== 'router' && !isInternetLike(device));
   });

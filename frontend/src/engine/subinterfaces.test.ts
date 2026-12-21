@@ -37,6 +37,8 @@ import { interfaceOn } from './frames';
 import { describePortVlan, isVlanAware, portVlanMode } from './vlan';
 import { traceRoute } from './trace';
 import { planAndEvaluateFlow } from './flows';
+import { senderView } from './icmp';
+import { traceroute } from './traceroute';
 import { resolveOnLink } from './l2';
 import { hasInterfaceAddresses, ownedAddresses, primaryAddress, routingTable } from './addressing';
 import { addressConflicts, heldAddresses } from './conflicts';
@@ -896,6 +898,42 @@ describe('a DHCP pool on a sub-interface', () => {
     expect(poolProblem(r1, sub10, { start: '192.168.20.100', end: '192.168.20.199' })?.text).toBe(
       '192.168.20.100 is outside 192.168.10.0/24, the network of port 1.10 on R-1'
     );
+  });
+});
+
+// ---------- what the sender sees ----------
+
+describe('a router on a stick that refuses the frame of the sender at its own interface', () => {
+  const off = (vlan: number) => stickSubs().map(sub => (sub.vlan === vlan ? { ...sub, enabled: false } : sub));
+
+  it.each([
+    ['its port switched off', { stick: { enabled: false } }, 'pc3', 'srv1', 'port 1 on R-1 is disabled'],
+    ['the sub-interface switched off', { stick: { subinterfaces: off(30) } }, 'srv1', 'pc3', 'port 1.30 on R-1 is disabled'],
+    [
+      'no address for untagged traffic',
+      { stick: { ip: '', subnet: '' } },
+      'sw1',
+      'pc3',
+      'port 1 on R-1 has no address for untagged traffic',
+    ],
+  ] as const)('%s: nothing to add, as when the router is down', (_, options, from, to, reason) => {
+    const t = routerOnAStick(options);
+    const flow = planAndEvaluateFlow('ping', from, to, t);
+    expect(flow.failureReason).toBe(`request: ${reason}`);
+    expect(flow.icmp).toBeUndefined();
+    expect(senderView(flow, t)).toEqual({ kind: 'local' });
+    const probes = traceroute(t, from, to);
+    expect(probes.hops).toEqual([]);
+    expect(probes.stopReason).toBe(reason);
+  });
+
+  it('down, or its trunk cut, is the same', () => {
+    for (const t of [
+      withFailures(routerOnAStick(), { devices: ['r1'], connections: [] }),
+      withFailures(routerOnAStick(), { devices: [], connections: ['trunk'] }),
+    ]) {
+      expect(senderView(planAndEvaluateFlow('ping', 'pc3', 'srv1', t), t)).toEqual({ kind: 'local' });
+    }
   });
 });
 

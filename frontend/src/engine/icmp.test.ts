@@ -650,6 +650,27 @@ describe('what the sender of a ping sees', () => {
     expect(senderView(planAndEvaluateFlow('ping', 'r1', 'pc2', chain()), chain())).toEqual({ kind: 'local' });
   });
 
+  it('nothing to add where the router it hands the packet to refuses it at its interface, as when that router is down', () => {
+    // PC-1 is cabled straight into port 1 of R1, which is switched off
+    const t = routed({ r1: { ports: [port(1, { ip: '192.168.10.1', enabled: false }), port(2, { ip: '10.0.0.1' })] } });
+    const flow = planAndEvaluateFlow('ping', 'pc1', 'pc2', t);
+    expect(flow.failureReason).toBe('request: port 1 on R1 is disabled');
+    expect(flow.icmp).toBeUndefined();
+    expect(senderView(flow, t)).toEqual({ kind: 'local' });
+    expect(droppedAtHome(flow.legs[0].trace, t)).toBe(true);
+
+    const down = withFailures(routed(), { devices: ['r1'], connections: [] });
+    expect(senderView(planAndEvaluateFlow('ping', 'pc1', 'pc2', down), down)).toEqual({ kind: 'local' });
+  });
+
+  it('a router further on that refuses the packet at its interface: the router before says so', () => {
+    // R1 hands it to R2, whose port 1 is switched off: R1's way out is down
+    const t = routed({ r2: { ports: [port(1, { ip: '10.0.0.2', enabled: false }), port(2, { ip: '192.168.30.1' }), port(3)] } });
+    const flow = planAndEvaluateFlow('ping', 'pc1', 'pc2', t);
+    expect(flow.failureReason).toBe('request: port 1 on R2 is disabled');
+    expect(senderView(flow, t)).toEqual({ kind: 'icmp', icmp: 'net-unreachable', deviceId: 'r1', address: '192.168.10.1' });
+  });
+
   it('nothing to add for an error of the question itself', () => {
     const t = chain();
     t.devices[4] = host('pc2', '', '', { label: 'PC-2' });
