@@ -303,11 +303,20 @@ const TerminalModal = () => {
     useSimulationStore.getState().stopSimulation();
   };
 
-  /** Ctrl+C: abort the running command, real-terminal style (not in a window over the board: there it copies) */
+  /**
+   * Ctrl+C: abort the running command, real-terminal style. Not in a window
+   * over the board, nor in a field being typed in (a name edited on the
+   * board, a search): there it copies. The prompt itself is not on screen
+   * while the command runs
+   */
   useEffect(() => {
     if (!isBusy) return;
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
-      if (e.ctrlKey && e.key.toLowerCase() === 'c' && !windowOverBoard()) {
+      const target = e.target;
+      const typing =
+        target instanceof HTMLElement &&
+        (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
+      if (e.ctrlKey && e.key.toLowerCase() === 'c' && !typing && !windowOverBoard()) {
         e.preventDefault();
         interrupt();
       }

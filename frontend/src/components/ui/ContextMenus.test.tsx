@@ -114,6 +114,26 @@ describe('context menus', () => {
       expect(useUIStore.getState().terminalContextDevice).toBe('PC-1');
     });
 
+    it('"Console" opens the terminal on the name the device has now, renamed while the menu was open', () => {
+      const { device } = openOn('PC-1');
+      useNetworkStore.getState().updateDevice(device.id, { label: 'PC-9' });
+
+      fireEvent.click(screen.getByText('Console'));
+
+      expect(useUIStore.getState().modals.codeTerminal).toBe(true);
+      expect(useUIStore.getState().terminalContextDevice).toBe('PC-9');
+    });
+
+    it('"Console" on a device deleted while the menu was open opens the terminal with no device', () => {
+      const { device } = openOn('PC-1');
+      useNetworkStore.getState().removeDevice(device.id);
+
+      fireEvent.click(screen.getByText('Console'));
+
+      expect(useUIStore.getState().modals.codeTerminal).toBe(true);
+      expect(useUIStore.getState().terminalContextDevice).toBeNull();
+    });
+
     it('"Elimina" removes the device once confirmed', async () => {
       const confirms = answerConfirms(true);
       openOn('PC-1');
@@ -163,6 +183,26 @@ describe('context menus', () => {
 
       expect(useUIStore.getState().modals.connectionInspector).toBe(true);
       expect(useUIStore.getState().inspectorConnection).toEqual(connection);
+    });
+
+    it('"Modifica connessione" opens the link as it is now, changed while the menu was open', () => {
+      const { connection } = openOnLink();
+      useNetworkStore.getState().updateConnection(connection.id, { label: 'Uplink' });
+
+      fireEvent.click(screen.getByText('Modifica connessione'));
+
+      expect(useUIStore.getState().inspectorConnection?.label).toBe('Uplink');
+    });
+
+    it('"Modifica connessione" on a link deleted while the menu was open opens nothing', () => {
+      const { connection } = openOnLink();
+      useNetworkStore.getState().removeConnection(connection.id);
+
+      fireEvent.click(screen.getByText('Modifica connessione'));
+
+      expect(useUIStore.getState().modals.connectionInspector).toBe(false);
+      expect(useUIStore.getState().inspectorConnection).toBeNull();
+      expect(useUIStore.getState().contextMenuConnection).toBeNull();
     });
 
     it('"Elimina connessione" removes the link once confirmed', async () => {

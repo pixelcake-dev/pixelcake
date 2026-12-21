@@ -46,9 +46,13 @@ const ContextMenu = () => {
   };
 
   const handleConsole = () => {
-    // Open the terminal already inside this device's context
-    if (contextMenuDevice) {
-      useUIStore.getState().setTerminalContextDevice(contextMenuDevice.label);
+    // Open the terminal already inside this device's context, by the name it
+    // has now (it may have been renamed since the menu opened); a device
+    // gone in the meantime has no context to open in
+    const device =
+      contextMenuDevice && useNetworkStore.getState().devices.find((saved) => saved.id === contextMenuDevice.id);
+    if (device) {
+      useUIStore.getState().setTerminalContextDevice(device.label);
     }
     openModal('codeTerminal');
     closeContextMenu();

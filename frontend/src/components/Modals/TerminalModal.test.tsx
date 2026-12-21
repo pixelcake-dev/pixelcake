@@ -779,6 +779,24 @@ describe('TerminalModal', () => {
       expect(screen.getByText('^C — interrupted')).toBeInTheDocument();
       expect(useSimulationStore.getState().isRunning).toBe(false);
     });
+
+    it('Ctrl+C in a field of the board (a name being edited) copies: the command goes on', () => {
+      const input = openTerminal();
+      startTrace(input);
+      const field = document.createElement('input');
+      field.dataset.testid = 'field-of-the-window';
+      document.body.appendChild(field);
+      field.focus();
+
+      let copied = true;
+      act(() => {
+        copied = fireEvent.keyDown(field, { key: 'c', ctrlKey: true });
+      });
+
+      expect(copied).toBe(true); // (the browser's copy was not prevented)
+      expect(screen.queryByText('^C — interrupted')).not.toBeInTheDocument();
+      expect(useSimulationStore.getState().isRunning).toBe(true);
+    });
   });
 
   describe('where it opens', () => {

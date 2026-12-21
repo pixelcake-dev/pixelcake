@@ -31,12 +31,15 @@ const ConnectionContextMenu = () => {
     };
   }, [contextMenuConnection, closeContextMenu]);
 
+  // The window opens on the cable as it is saved now, not as it was when the
+  // menu opened; gone from the drawing in the meantime, there is nothing to open
   const handleEdit = () => {
-    if (contextMenuConnection) {
-      setInspectorConnection(contextMenuConnection);
-      openModal('connectionInspector');
-      closeContextMenu();
-    }
+    if (!contextMenuConnection) return;
+    const connection = useNetworkStore.getState().getConnection(contextMenuConnection.id);
+    closeContextMenu();
+    if (!connection) return;
+    setInspectorConnection(connection);
+    openModal('connectionInspector');
   };
 
   const handleDelete = async () => {
