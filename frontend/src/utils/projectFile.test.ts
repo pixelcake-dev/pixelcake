@@ -487,10 +487,10 @@ describe('project file', () => {
     });
 
     it('was written by a newer version', () => {
-      const error = errorOf({ ...minimalFile(), version: 2 });
+      const error = errorOf({ ...minimalFile(), version: 3 });
 
       expect(error).toContain('creato con una versione più recente');
-      expect(error).toContain('formato 2');
+      expect(error).toContain('formato 3');
     });
 
     it('carries a version that is not a version', () => {

@@ -127,6 +127,8 @@ export const interfaces: Dictionary['interfaces'] = {
       if (portCount === 2) return `Neither of the 2 ports has an address or a cable: ${notAttached}`;
       return `None of the ${amount(portCount)} ports has an address or a cable: ${notAttached}`;
     },
+    /** The sub-interfaces of a router or firewall port, in a few words: `3 sub-interfaces` */
+    subinterfaces: (count: number) => (count === 1 ? '1 sub-interface' : `${amount(count)} sub-interfaces`),
     columns: {
       port: 'Port',
       address: 'Address',
@@ -215,6 +217,10 @@ export const interfaces: Dictionary['interfaces'] = {
     addressOrNoMask: 'Enter an IP address or clear the subnet mask',
     notVlan: (value: string | number) => `${value} is not a valid VLAN: the number must be between 1 and 4094`,
     accessPortOneVlan: 'An access port is in one VLAN only: several VLANs need a trunk',
+    subVlanRepeated: (vlan: number) => `VLAN ${vlan} already has a sub-interface on this port`,
+    networkOverlaps: (network: string, peer: string) =>
+      `${network} overlaps ${peer}: two interfaces of one device cannot share a network`,
+    ofSubinterface: (id: number, vlan: number, problem: string) => `Port ${id}.${vlan}: ${problem}`,
     cardNeedsName: 'The card needs a name, for example eth0',
     /** The notice that refuses to save the device: which port or card, then what is wrong with it */
     ofPort: (id: number, problem: string) => `Port ${id}: ${problem}`,

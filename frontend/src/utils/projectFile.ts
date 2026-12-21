@@ -1,5 +1,5 @@
 /**
- * Project file (`.pixelcake.json`), version 1 — see docs/project-file.md.
+ * Project file (`.pixelcake.json`), version 1 or 2 — see docs/project-file.md.
  *
  * Pure module: text in, data out. No store, no DOM, no clock (the caller
  * supplies `savedAt`). Messages are for the user: they are read from the
@@ -14,11 +14,12 @@ import type {
   NetworkConnection,
   NetworkDevice,
   ProjectFile,
+  ProjectFileVersion,
   ProjectTemplates,
   ProjectVlan,
   StoredCanvas,
 } from '@/types';
-import { PROJECT_FILE_FORMAT, PROJECT_FILE_VERSION } from '@/types';
+import { PROJECT_FILE_FORMAT, PROJECT_FILE_LATEST_VERSION, PROJECT_FILE_VERSION } from '@/types';
 import { isLinkDelay, isLinkLength, isLinkMedium, normalizeAddressing, normalizeBindings } from '@/engine';
 import { cleanupConnections } from '@/utils/cleanupConnections';
 import { isValidIP } from '@/utils/ipHelpers';
@@ -143,7 +144,7 @@ const DEVICE_KEYS = [
 ];
 const ROUTE_KEYS = ['id', 'destination', 'nextHop', 'description'];
 const RULE_KEYS = ['id', 'action', 'service', 'source', 'destination', 'enabled', 'description'];
-const FORWARD_KEYS = ['id', 'service', 'port', 'to', 'enabled', 'description'];
+const FORWARD_KEYS = ['id', 'service', 'port', 'vlan', 'to', 'enabled', 'description'];
 const RECORD_KEYS = ['id', 'name', 'address'];
 const POOL_KEYS = ['start', 'end', 'gateway', 'dns'];
 const PORT_KEYS = [
@@ -161,6 +162,19 @@ const PORT_KEYS = [
   'dhcpServer',
   'securityZone',
   'ips',
+  'subinterfaces',
+  'nativeVlan',
+];
+/** The sub-interface of a router or firewall port, its VLAN first */
+const SUBINTERFACE_KEYS = [
+  'vlan',
+  'enabled',
+  'ip',
+  'subnet',
+  'nat',
+  'dhcpServer',
+  'securityZone',
+  'description',
 ];
 const NIC_KEYS = [
   'id',
@@ -278,6 +292,12 @@ function one(keys: readonly string[]): Reorder {
 /** The DHCP server of an interface, a port or a card: its range, then what it hands out with it */
 const INTERFACE_NESTED: Record<string, Reorder> = { dhcpServer: one(POOL_KEYS) };
 
+/** A port: its DHCP server, and the sub-interfaces with theirs */
+const PORT_NESTED: Record<string, Reorder> = {
+  ...INTERFACE_NESTED,
+  subinterfaces: each(SUBINTERFACE_KEYS, INTERFACE_NESTED),
+};
+
 const AREA_NESTED: Record<string, Reorder> = {
   position: one(['x', 'y']),
   size: one(['width', 'height']),
@@ -286,7 +306,7 @@ const AREA_NESTED: Record<string, Reorder> = {
 const DEVICE_NESTED: Record<string, Reorder> = {
   position: one(['x', 'y']),
   stp: one(['enabled', 'mode', 'priority']),
-  ports: each(PORT_KEYS, INTERFACE_NESTED),
+  ports: each(PORT_KEYS, PORT_NESTED),
   nics: each(NIC_KEYS, INTERFACE_NESTED),
   routes: each(ROUTE_KEYS),
   firewallRules: each(RULE_KEYS),
@@ -295,13 +315,39 @@ const DEVICE_NESTED: Record<string, Reorder> = {
 };
 
 /**
+ * The version a project is written in: 2 when the drawing uses what a 0.9.5
+ * reader (version 1) would get wrong, 1 otherwise, so that file still opens
+ * there. What it would get wrong: a port with sub-interfaces, a native VLAN
+ * other than 1, a port forward that names a VLAN.
+ */
+export function projectFileVersion(project: ProjectFile): ProjectFileVersion {
+  for (const canvas of project.canvases) {
+    for (const device of canvas.devices) {
+      const ports = Array.isArray(device.ports) ? device.ports : [];
+      if (
+        ports.some(
+          port =>
+            (Array.isArray(port.subinterfaces) && port.subinterfaces.length > 0) ||
+            (port.nativeVlan !== undefined && port.nativeVlan !== 1)
+        )
+      ) {
+        return PROJECT_FILE_LATEST_VERSION;
+      }
+      const forwards = Array.isArray(device.portForwards) ? device.portForwards : [];
+      if (forwards.some(forward => forward.vlan !== undefined)) return PROJECT_FILE_LATEST_VERSION;
+    }
+  }
+  return PROJECT_FILE_VERSION;
+}
+
+/**
  * The text of a project file: pretty-printed JSON with a stable key order
  * (two saves of the same project differ only in `savedAt`).
  */
 export function serializeProject(project: ProjectFile): string {
   const document = {
     format: PROJECT_FILE_FORMAT,
-    version: PROJECT_FILE_VERSION,
+    version: projectFileVersion(project),
     name: project.name,
     description: project.description,
     savedAt: project.savedAt,
@@ -470,7 +516,7 @@ function isRule(value: unknown): boolean {
   );
 }
 
-/** A port forward the engine can read: a service, the number of a port, an address */
+/** A port forward the engine can read: a service, the number of a port (and a VLAN), an address */
 function isForward(value: unknown): boolean {
   return (
     isRecord(value) &&
@@ -478,6 +524,7 @@ function isForward(value: unknown): boolean {
     SERVICES.includes(value.service as string) &&
     typeof value.port === 'number' &&
     Number.isInteger(value.port) &&
+    (value.vlan === undefined || isVlanId(value.vlan)) &&
     isText(value.to)
   );
 }
@@ -522,6 +569,48 @@ function withReadableDhcp(interfaces: unknown[]): unknown[] {
     return copy;
   });
   return changed ? kept : interfaces;
+}
+
+/**
+ * The ports of a device without what the engine could not read of sub-interfaces
+ * and of the native VLAN: sub-interfaces that are not objects with a VLAN from
+ * 1 to 4094 (and a second one for a VLAN already on the port), a bad DHCP
+ * server on one, a native VLAN that is not a VLAN. The SAME list when there
+ * is nothing to drop.
+ */
+function withReadableSubinterfaces(ports: unknown[]): unknown[] {
+  let changed = false;
+  const kept = ports.map(entry => {
+    if (!isRecord(entry)) return entry;
+    const badNative = entry.nativeVlan !== undefined && !isVlanId(entry.nativeVlan);
+    const given = entry.subinterfaces;
+    let subs: unknown[] | undefined;
+    let badSubs = false;
+    if (given !== undefined) {
+      if (Array.isArray(given)) {
+        const seen = new Set<number>();
+        const usable = given.filter(sub => {
+          if (!isRecord(sub) || !isVlanId(sub.vlan) || seen.has(sub.vlan)) return false;
+          seen.add(sub.vlan);
+          return true;
+        });
+        subs = withReadableDhcp(usable);
+        badSubs = usable.length !== given.length || subs !== usable;
+      } else {
+        badSubs = true;
+      }
+    }
+    if (!badNative && !badSubs) return entry;
+    changed = true;
+    const copy: JsonObject = { ...entry };
+    if (badNative) delete copy.nativeVlan;
+    if (badSubs) {
+      if (subs && subs.length > 0) copy.subinterfaces = subs;
+      else delete copy.subinterfaces;
+    }
+    return copy;
+  });
+  return changed ? kept : ports;
 }
 
 const STP_MODES = ['STP', 'RSTP', 'PVST+', 'MST'];
@@ -620,6 +709,14 @@ function parseDevices(list: unknown[], canvasName: string, warnings: string[]): 
       if (readable === interfaces) continue;
       device[key] = readable;
       fixed = true;
+    }
+    // Sub-interfaces and the native VLAN of a port: what the engine could not read is dropped
+    if (Array.isArray(device.ports)) {
+      const readable = withReadableSubinterfaces(device.ports);
+      if (readable !== device.ports) {
+        device.ports = readable;
+        fixed = true;
+      }
     }
     // Routes, firewall rules, port forwards and DNS records: an entry the
     // engine could not read is dropped
@@ -888,7 +985,7 @@ function readProject(text: string, warnings: string[]): ProjectFile {
     data.version < 1
   ) {
     throw new ProjectFileError(words().errors.versionNotValid);
-  } else if (data.version > PROJECT_FILE_VERSION) {
+  } else if (data.version > PROJECT_FILE_LATEST_VERSION) {
     throw new ProjectFileError(words().errors.newerVersion(data.version));
   }
 
@@ -927,7 +1024,7 @@ function readProject(text: string, warnings: string[]): ProjectFile {
 
   const templates = parseTemplates(data.templates, warnings);
 
-  return {
+  const project: ProjectFile = {
     format: PROJECT_FILE_FORMAT,
     version: PROJECT_FILE_VERSION,
     name,
@@ -938,6 +1035,9 @@ function readProject(text: string, warnings: string[]): ProjectFile {
     canvases,
     templates,
   };
+  // (the version the drawing needs, as saving would write it)
+  project.version = projectFileVersion(project);
+  return project;
 }
 
 /**

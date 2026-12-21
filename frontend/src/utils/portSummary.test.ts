@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Port } from '@/types';
-import { isPortInUse, portAddressText, portRanges, summariseSwitch } from './portSummary';
+import { isPortInUse, portAddressText, portRanges, portSubinterfacesText, summariseSwitch } from './portSummary';
 
 const port = (id: number, overrides: Partial<Port> = {}): Port => ({ id, enabled: true, ...overrides });
 const NONE = new Map<number, string>();
@@ -75,5 +75,18 @@ describe('the ports of a router or firewall at a glance', () => {
     expect(isPortInUse(port(1), new Map([[1, 'SW-Core (porta 7)']]))).toBe(true);
     expect(isPortInUse(port(1, { nat: true }), NONE)).toBe(true);
     expect(isPortInUse(port(1, { dhcpServer: { start: '', end: '' } }), NONE)).toBe(true);
+    expect(isPortInUse(port(1, { subinterfaces: [{ vlan: 10 }] }), NONE)).toBe(true);
+    expect(isPortInUse(port(1, { subinterfaces: [] }), NONE)).toBe(false);
+  });
+});
+
+describe('the sub-interfaces of a port in a few words', () => {
+  it('counts them, and says nothing for a port without any', () => {
+    expect(portSubinterfacesText(port(1))).toBe('');
+    expect(portSubinterfacesText(port(1, { subinterfaces: [] }))).toBe('');
+    expect(portSubinterfacesText(port(1, { subinterfaces: [{ vlan: 10 }] }))).toBe('1 sottointerfaccia');
+    expect(portSubinterfacesText(port(1, { subinterfaces: [{ vlan: 10 }, { vlan: 20 }, { vlan: 30 }] }))).toBe(
+      '3 sottointerfacce'
+    );
   });
 });

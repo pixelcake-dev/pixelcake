@@ -12,12 +12,13 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { GlobalNetworkSettings, ProjectFile, StoredCanvas } from '@/types';
-import { PROJECT_FILE_FORMAT, PROJECT_FILE_VERSION } from '@/types';
+import { PROJECT_FILE_FORMAT } from '@/types';
 import {
   createEmptyCanvas,
   DEFAULT_NETWORK_SETTINGS,
   defaultProjectName,
   nextCanvasId,
+  projectFileVersion,
 } from '@/utils/projectFile';
 import { safeJSONStorage } from '@/utils/safeStorage';
 import { fillSwitchMacs } from '@/utils/switchMac';
@@ -297,9 +298,9 @@ export const useProjectStore = create<ProjectStore>()(
         get().commitActiveCanvas();
         const { name, description, canvases, activeCanvasId } = get();
         const { templates, connectionTemplates } = useTemplateStore.getState();
-        return {
+        const file: ProjectFile = {
           format: PROJECT_FILE_FORMAT,
-          version: PROJECT_FILE_VERSION,
+          version: 1,
           name,
           description,
           savedAt: new Date().toISOString(),
@@ -311,6 +312,9 @@ export const useProjectStore = create<ProjectStore>()(
             connections: connectionTemplates.filter(template => template.isCustom),
           },
         };
+        // (the version the drawing needs, as the file would be written)
+        file.version = projectFileVersion(file);
+        return file;
       },
     }),
     {

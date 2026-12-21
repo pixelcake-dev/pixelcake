@@ -133,6 +133,31 @@ describe('the VLANs a drawing uses', () => {
     expect(vlansInUse([router], [])).toEqual([10]);
   });
 
+  it('the VLANs of the sub-interfaces of a router or a firewall are in use', () => {
+    const router = device({
+      id: 'r',
+      type: 'Router',
+      ports: [port(1, { subinterfaces: [{ vlan: 30 }, { vlan: 10 }] }), port(2)],
+    });
+    const firewall = device({ id: 'f', type: 'Firewall', ports: [port(1, { subinterfaces: [{ vlan: 20 }] })] });
+    expect(vlansInUse([router, firewall], [])).toEqual([10, 20, 30]);
+    // a custom router type counts as a router
+    expect(vlansInUse([{ ...router, type: 'Edge Router' }], [])).toEqual([10, 30]);
+  });
+
+  it('sub-interfaces under a switch are ignored, as the engine ignores them', () => {
+    const odd = switchWith('sw', [port(1, { subinterfaces: [{ vlan: 40 }] })]);
+    expect(vlansInUse([odd], [])).toEqual([]);
+  });
+
+  it('the native VLAN of a trunk is in use, unless it is VLAN 1', () => {
+    const trunk = (nativeVlan?: number) =>
+      switchWith('sw', [port(1, { vlan: 10 }), port(24, { portType: 'trunk', vlan: [10], nativeVlan })]);
+    expect(vlansInUse([trunk(99)], [])).toEqual([10, 99]);
+    expect(vlansInUse([trunk(1)], [])).toEqual([10]);
+    expect(vlansInUse([trunk()], [])).toEqual([10]);
+  });
+
   it('what is not a VLAN number is not counted', () => {
     const odd = switchWith('sw', [port(1, { vlan: 5000 }), port(2, { vlan: [0, 20] })], { vlan: [-3] });
     expect(vlansInUse([odd], [])).toEqual([20]);

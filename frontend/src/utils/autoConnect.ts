@@ -461,7 +461,8 @@ class Board {
       // (each cable on it takes a port, bound or still to be chosen)
       return (device.ports ?? []).length > this.cablesOf(device).length ? { iface: undefined } : undefined;
     }
-    const interfaces = listInterfaces(device);
+    // (a cable never takes a sub-interface of a router: only a port or a card)
+    const interfaces = listInterfaces(device).filter((iface) => iface.kind === 'port' || iface.kind === 'nic');
     if (interfaces.length === 0) return { iface: undefined };
     const used = usedInterfaceKeys(device, this.connections);
     // An uplink of a switch from its last ports, its devices from the first
