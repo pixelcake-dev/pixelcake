@@ -114,6 +114,15 @@ describe('the version of a project file', () => {
     expect(versionOf([switchWith('sw', [port(24, { vlan: [10, 20], nativeVlan: 20 })], { mac })])).toBe(2);
   });
 
+  it('is 1 for what the engine reads on no device of that kind: a trunk on a router, sub-interfaces on a switch', () => {
+    const mac = '02:00:00:00:00:A1';
+    expect(versionOf([router({ ports: [port(1, { portType: 'trunk', nativeVlan: 30 })] })])).toBe(1);
+    expect(versionOf([switchWith('sw', [port(24, { portType: 'trunk', subinterfaces: SUBS })], { mac })])).toBe(1);
+    // a switch of a type of its own is a switch, a firewall routes
+    expect(versionOf([switchWith('sw', [port(24, { portType: 'trunk', nativeVlan: 30 })], { mac, type: 'Core Switch' })])).toBe(2);
+    expect(versionOf([router({ type: 'Edge Firewall' })])).toBe(2);
+  });
+
   it('is 2 for a port forward that names a VLAN, and 1 for one that does not', () => {
     expect(versionOf([router({ ports: [port(1)], portForwards: [FORWARD] })])).toBe(2);
     const plain: PortForward = { id: 'forward-1', service: 'web', port: 1, to: '10.0.0.5' };
