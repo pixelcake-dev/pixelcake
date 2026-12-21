@@ -1063,9 +1063,15 @@ function explain(request: L2Request, outcome: WalkOutcome): L2Failure {
     }
   }
 
-  // 5. Whatever was dropped anywhere, else nobody is there
+  // 5. Whatever was dropped anywhere, else nobody is there. For a gateway,
+  // a router that refused the frame at its interface first: nobody has the
+  // address because the router is not set up for it (a sub-interface
+  // missing), which a drop of the flood elsewhere does not tell
   if (outcome.drops.length > 0) {
-    const first = outcome.drops.find(drop => drop.storm) ?? outcome.drops[0];
+    const first =
+      outcome.drops.find(drop => drop.storm) ??
+      (purpose === 'next-hop' ? outcome.drops.find(drop => drop.refused) : undefined) ??
+      outcome.drops[0];
     return dropFailure(topo, first);
   }
   return failure(

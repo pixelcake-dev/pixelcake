@@ -927,6 +927,21 @@ describe('a router on a stick that refuses the frame of the sender at its own in
     expect(probes.stopReason).toBe(reason);
   });
 
+  it('with no sub-interface for the VLAN of the sender, says so, not a port of another VLAN', () => {
+    const without = (vlan: number) =>
+      routerOnAStick({ stick: { subinterfaces: stickSubs().filter(sub => sub.vlan !== vlan) } });
+    const t = without(20);
+    const flow = planAndEvaluateFlow('ping', 'pc3', 'srv1', t);
+    expect(flow.failureReason).toBe('request: R-1 has no sub-interface for VLAN 20 on port 1');
+    expect(flow.legs[0].trace.hops.map(h => [h.label, h.status])).toEqual([
+      ['PC-3', 'forwarded'],
+      ['SW-1', 'forwarded'],
+      ['R-1', 'blocked'],
+    ]);
+    expect(senderView(flow, t)).toEqual({ kind: 'local' });
+    expect(traceRoute('srv1', 'pc3', without(30)).failureReason).toBe('R-1 has no sub-interface for VLAN 30 on port 1');
+  });
+
   it('down, or its trunk cut, is the same', () => {
     for (const t of [
       withFailures(routerOnAStick(), { devices: ['r1'], connections: [] }),
