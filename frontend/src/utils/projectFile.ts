@@ -25,12 +25,13 @@ import {
   DEFAULT_VLAN,
   isLinkDelay,
   isLinkLength,
-  isL3Type,
+  forwardingRole,
   isLinkMedium,
   normalizeAddressing,
   normalizeBindings,
   portVlanMode,
 } from '@/engine';
+import type { ForwardingRole } from '@/engine';
 import { cleanupConnections } from '@/utils/cleanupConnections';
 import { isValidIP } from '@/utils/ipHelpers';
 import { fillSwitchMacs, isMac } from '@/utils/switchMac';
@@ -324,9 +325,13 @@ const DEVICE_NESTED: Record<string, Reorder> = {
   dnsRecords: each(RECORD_KEYS),
 };
 
-/** True when the engine reads the native VLAN of `port`: it is a trunk of a switch, and the VLAN is not 1 */
-function nativeVlanReadOn(type: string, port: Port): boolean {
-  if (!type.toLowerCase().includes('switch')) return false;
+/**
+ * True when the engine reads the native VLAN of `port`: it is a trunk of a
+ * device that bridges (a switch, an access point, any device with ports that
+ * does not route), and the VLAN is not 1
+ */
+function nativeVlanReadOn(role: ForwardingRole, port: Port): boolean {
+  if (role !== 'bridge') return false;
   const mode = portVlanMode(port);
   return mode.kind === 'trunk' && mode.native !== DEFAULT_VLAN;
 }
@@ -337,19 +342,19 @@ function nativeVlanReadOn(type: string, port: Port): boolean {
  * there. What it would get wrong: a port with sub-interfaces, a trunk whose
  * native VLAN is not 1, a port forward that names a VLAN. What the engine
  * reads on no device of that kind does not count, there as here: a native VLAN
- * on a port that is not the trunk of a switch, sub-interfaces on a device that
- * does not route.
+ * on a port that is not the trunk of a device that bridges, sub-interfaces on
+ * a device that does not route.
  */
 export function projectFileVersion(project: ProjectFile): ProjectFileVersion {
   for (const canvas of project.canvases) {
     for (const device of canvas.devices) {
       const ports = Array.isArray(device.ports) ? device.ports : [];
-      const type = typeof device.type === 'string' ? device.type : '';
+      const role: ForwardingRole = typeof device.type === 'string' ? forwardingRole(device) : 'host';
       if (
         ports.some(
           port =>
-            (isL3Type(type) && Array.isArray(port.subinterfaces) && port.subinterfaces.length > 0) ||
-            (port.nativeVlan !== undefined && nativeVlanReadOn(type, port))
+            (role === 'router' && Array.isArray(port.subinterfaces) && port.subinterfaces.length > 0) ||
+            (port.nativeVlan !== undefined && nativeVlanReadOn(role, port))
         )
       ) {
         return PROJECT_FILE_LATEST_VERSION;
