@@ -28,6 +28,15 @@ describe('the ports of a switch at a glance', () => {
     expect(summary.trunks).toEqual([{ port: 2, vlans: [] }]);
   });
 
+  it('a trunk whose native VLAN is not 1 makes it apply VLANs, as the engine has it', () => {
+    const summary = summariseSwitch([port(1), port(2), port(24, { portType: 'trunk', nativeVlan: 99 })], NONE);
+    expect(summary.vlanAware).toBe(true);
+    expect(summary.vlans).toEqual([{ vlan: 1, ports: [1, 2] }]);
+    expect(summary.trunks).toEqual([{ port: 24, vlans: [] }]);
+    // (native VLAN 1 is what every trunk has: it changes nothing)
+    expect(summariseSwitch([port(1), port(24, { portType: 'trunk', nativeVlan: 1 })], NONE).vlanAware).toBe(false);
+  });
+
   it('with a VLAN on one port, the ports without one are in VLAN 1, as the engine has it', () => {
     const summary = summariseSwitch(
       [

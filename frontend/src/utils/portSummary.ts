@@ -4,7 +4,7 @@
  * or of a firewall are in use. Pure: the window draws what comes out.
  */
 
-import { maskToPrefix, portVlanMode } from '@/engine';
+import { DEFAULT_VLAN, maskToPrefix, portVlanMode } from '@/engine';
 import { getT } from '@/i18n';
 import { isValidIP } from '@/utils/ipHelpers';
 import { vlanLabel, vlanShort } from '@/utils/vlanNames';
@@ -43,11 +43,15 @@ export interface SwitchSummary {
   trunks: { port: number; vlans: number[] }[];
 }
 
-/** True when a port of these has a VLAN of its own: the device then applies VLANs port by port */
+/**
+ * True when a port of these has a VLAN of its own, or is a trunk whose
+ * native VLAN is not 1: the device then applies VLANs port by port, as the
+ * engine reads it (isVlanAware)
+ */
 function appliesVlans(ports: Port[]): boolean {
   return ports.some((port) => {
     const mode = portVlanMode(port);
-    return mode.kind === 'access' ? mode.explicit : mode.vlans.length > 0;
+    return mode.kind === 'access' ? mode.explicit : mode.vlans.length > 0 || mode.native !== DEFAULT_VLAN;
   });
 }
 
