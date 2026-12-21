@@ -15,7 +15,13 @@
  * the engine began to follow spanning tree: its ring of switches is the one
  * loop of the samples, and the two PCs of the floors, which went over the
  * cable between their switches, now go through SW-Core (6 answers of the 80,
- * ping, web and download both ways; as many arrive as before).
+ * ping, web and download both ways; as many arrive as before). That of the
+ * company with its core router down was taken again when a router that
+ * cannot forward a packet began to say so to its sender: FW-Edge, whose way
+ * to Router-Core is down, sends "network unreachable" back to who sent what
+ * it drops (18 answers of the 528, those FW-Edge drops because Router-Core
+ * is down: from the DMZ and from the remote client; as many arrive as
+ * before, and every answer is otherwise the same).
  */
 
 import { describe, it, expect, beforeAll } from 'vitest';
@@ -77,7 +83,7 @@ type Case = [
 
 const CASES: Case[] = [
   ['the company', createCompanySample, nothing, { questions: 528, arrive: 447, digest: 'f9b8cde5' }],
-  ['the company, its core router down', createCompanySample, () => down('router-core'), { questions: 528, arrive: 109, digest: 'c31a3436' }],
+  ['the company, its core router down', createCompanySample, () => down('router-core'), { questions: 528, arrive: 109, digest: '7890de50' }],
   ['the small office', createSampleTopology, nothing, { questions: 48, arrive: 48, digest: 'dbfe5a7a' }],
   ['the site', createPerimeterSample, nothing, { questions: 80, arrive: 61, digest: '79e14084' }],
   ['the two sites', createRedundancySample, nothing, { questions: 80, arrive: 60, digest: '55e3b967' }],
