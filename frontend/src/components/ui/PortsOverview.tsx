@@ -1,6 +1,12 @@
 import React from 'react';
 import { linkClass } from '@/components/ui/compactStyles';
-import { isPortInUse, portAddressText, portRanges, summariseSwitch } from '@/utils/portSummary';
+import {
+  isPortInUse,
+  portAddressText,
+  portRanges,
+  portSubinterfacesText,
+  summariseSwitch,
+} from '@/utils/portSummary';
 import { vlanLabel, vlanShort } from '@/utils/vlanNames';
 import { useVlanNames } from '@/utils/useVlanNames';
 import { useT, type Dictionary } from '@/i18n';
@@ -88,22 +94,54 @@ export const RoutedPortsOverview: React.FC<RoutedPortsOverviewProps> = ({
             const does = [
               ...(port.nat ? ['NAT'] : []),
               ...(port.dhcpServer ? [say.does.dhcpServer] : []),
+              ...(port.subinterfaces?.length ? [portSubinterfacesText(port)] : []),
               ...(port.enabled === false ? [say.does.disabled] : []),
             ];
             return (
-              <tr key={port.id} className={port.enabled === false ? 'opacity-60' : ''}>
-                <td className="pr-3 py-0.5">
-                  <button type="button" className={linkClass} onClick={() => onOpenPort(port.id)}>
-                    {portName(port, t)}
-                  </button>
-                </td>
-                <td className="pr-3 py-0.5 font-mono">{portAddressText(port) || '—'}</td>
-                {showZone && (
-                  <td className="pr-3 py-0.5">{port.securityZone ? ZONE_NAMES[port.securityZone] : '—'}</td>
-                )}
-                <td className="pr-3 py-0.5">{linkedPorts.get(port.id) ?? '—'}</td>
-                <td className="py-0.5">{does.join(' · ') || '—'}</td>
-              </tr>
+              <React.Fragment key={port.id}>
+                <tr className={port.enabled === false ? 'opacity-60' : ''}>
+                  <td className="pr-3 py-0.5">
+                    <button type="button" className={linkClass} onClick={() => onOpenPort(port.id)}>
+                      {portName(port, t)}
+                    </button>
+                  </td>
+                  <td className="pr-3 py-0.5 font-mono">{portAddressText(port) || '—'}</td>
+                  {showZone && (
+                    <td className="pr-3 py-0.5">{port.securityZone ? ZONE_NAMES[port.securityZone] : '—'}</td>
+                  )}
+                  <td className="pr-3 py-0.5">{linkedPorts.get(port.id) ?? '—'}</td>
+                  <td className="py-0.5">{does.join(' · ') || '—'}</td>
+                </tr>
+                {/* A sub-interface: under its port, on the cable of its port */}
+                {(port.subinterfaces ?? []).map((sub) => {
+                  const subDoes = [
+                    ...(sub.nat ? ['NAT'] : []),
+                    ...(sub.dhcpServer ? [say.does.dhcpServer] : []),
+                    ...(sub.enabled === false ? [say.does.disabled] : []),
+                  ];
+                  return (
+                    <tr
+                      key={`${port.id}.${sub.vlan}`}
+                      data-testid={`overview-sub-${port.id}.${sub.vlan}`}
+                      className={port.enabled === false || sub.enabled === false ? 'opacity-60' : ''}
+                    >
+                      <td className="pr-3 py-0.5 pl-4">
+                        <button type="button" className={linkClass} onClick={() => onOpenPort(port.id)}>
+                          {t.common.interfaces.sub(port.id, sub.vlan)}
+                        </button>
+                      </td>
+                      <td className="pr-3 py-0.5 font-mono">{portAddressText(sub) || '—'}</td>
+                      {showZone && (
+                        <td className="pr-3 py-0.5">
+                          {sub.securityZone ? ZONE_NAMES[sub.securityZone] : '—'}
+                        </td>
+                      )}
+                      <td className="pr-3 py-0.5">{say.viaPort(port.id)}</td>
+                      <td className="py-0.5">{subDoes.join(' · ') || '—'}</td>
+                    </tr>
+                  );
+                })}
+              </React.Fragment>
             );
           })}
         </tbody>

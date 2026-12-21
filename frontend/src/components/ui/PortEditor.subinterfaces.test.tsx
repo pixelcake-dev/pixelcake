@@ -1,0 +1,256 @@
+/**
+ * PortEditor and PortGrid — the sub-interfaces of a router or firewall port
+ * (a router on a stick) and the native VLAN of a switch trunk, typed straight
+ * into the form of the window: the same fields as the port, the problems said
+ * under them, and what the engine reads from the result.
+ */
+
+import { describe, it, expect } from 'vitest';
+import { useState } from 'react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
+import type { NetworkDevice, Port } from '@/types';
+import { listInterfaces, portVlanMode } from '@/engine';
+import { tidyPort } from '@/utils/interfaceProblems';
+import PortEditor from './PortEditor';
+import PortGrid from './PortGrid';
+
+const MASK = '255.255.255.0';
+
+/** The editor over a port kept as the window keeps it; `others` are the rest of the ports of the device */
+function renderEditor(start: Port, deviceType: string, others: Port[] = []) {
+  const state = { port: start };
+  function Harness() {
+    const [port, setPort] = useState(start);
+    return (
+      <PortEditor
+        port={port}
+        deviceType={deviceType}
+        ports={[port, ...others]}
+        onChange={(patch) => {
+          state.port = { ...state.port, ...patch };
+          setPort(state.port);
+        }}
+      />
+    );
+  }
+  render(<Harness />);
+  return { port: () => state.port, kept: () => tidyPort(deviceType, state.port) };
+}
+
+const row = (name: string) => within(screen.getByRole('group', { name }));
+const addSub = () => fireEvent.click(screen.getByRole('button', { name: 'Aggiungi una sottointerfaccia' }));
+
+describe('PortEditor — sub-interfaces', () => {
+  it('offers them on router and firewall ports, not on switch ports', () => {
+    for (const deviceType of ['Router', 'Firewall', 'Edge Router']) {
+      const { unmount } = render(
+        <PortEditor port={{ id: 1, enabled: true }} deviceType={deviceType} onChange={() => {}} />
+      );
+      expect(screen.getByRole('region', { name: 'Sottointerfacce' })).toBeInTheDocument();
+      unmount();
+    }
+    render(<PortEditor port={{ id: 1, enabled: true }} deviceType="Switch" onChange={() => {}} />);
+    expect(screen.queryByRole('region', { name: 'Sottointerfacce' })).not.toBeInTheDocument();
+  });
+
+  it('says there are none, and adds one with the first free VLAN of 10, 20, 30…', () => {
+    const { port } = renderEditor({ id: 1, enabled: true, ip: '192.168.1.1', subnet: MASK }, 'Router');
+    expect(screen.getByText(/Nessuna sottointerfaccia/)).toBeInTheDocument();
+    addSub();
+    addSub();
+    expect(port().subinterfaces?.map((sub) => sub.vlan)).toEqual([10, 20]);
+    expect(screen.getByRole('group', { name: 'Porta 1.10' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Porta 1.20' })).toBeInTheDocument();
+    // the address of the port is for the untagged traffic, and it says so
+    expect(screen.getByTestId('untagged-hint')).toBeInTheDocument();
+  });
+
+  it('types the address, the mask, NAT and the notes of one sub-interface into the form', () => {
+    const { port, kept } = renderEditor(
+      { id: 1, enabled: true, subinterfaces: [{ vlan: 10 }, { vlan: 20 }] },
+      'Router'
+    );
+    const second = row('Porta 1.20');
+    fireEvent.change(second.getByLabelText('Indirizzo IP'), { target: { value: ' 192.168.20.1 ' } });
+    fireEvent.change(second.getByLabelText('Subnet mask'), { target: { value: MASK } });
+    fireEvent.click(second.getByLabelText('NAT attivo'));
+    fireEvent.change(second.getByLabelText('Note / descrizione'), { target: { value: ' Uffici ' } });
+    expect(port().subinterfaces?.[0]).toEqual({ vlan: 10 });
+    expect(port().subinterfaces?.[1]).toMatchObject({ vlan: 20, nat: true });
+    expect(kept().subinterfaces?.[1]).toEqual({
+      vlan: 20,
+      ip: '192.168.20.1',
+      subnet: MASK,
+      nat: true,
+      description: 'Uffici',
+    });
+  });
+
+  it('a sub-interface switched off is kept as enabled: false, and on again as nothing', () => {
+    const { port } = renderEditor({ id: 1, enabled: true, subinterfaces: [{ vlan: 10 }] }, 'Router');
+    const sub = row('Porta 1.10');
+    fireEvent.click(sub.getByLabelText('Sottointerfaccia attiva'));
+    expect(port().subinterfaces?.[0].enabled).toBe(false);
+    fireEvent.click(sub.getByLabelText('Sottointerfaccia attiva'));
+    expect(port().subinterfaces?.[0]).toEqual({ vlan: 10 });
+  });
+
+  it('changes the VLAN as it is typed, and refuses what is not a VLAN or is already there', () => {
+    const { port } = renderEditor(
+      { id: 1, enabled: true, subinterfaces: [{ vlan: 10 }, { vlan: 20 }] },
+      'Router'
+    );
+    const second = within(screen.getByTestId('subinterface-1'));
+    fireEvent.change(second.getByLabelText('Numero VLAN'), { target: { value: '10' } });
+    expect(port().subinterfaces?.[1].vlan).toBe(10);
+    expect(second.getByText(/La VLAN 10 ha già una sottointerfaccia/)).toBeInTheDocument();
+
+    const first = within(screen.getByTestId('subinterface-0'));
+    fireEvent.change(first.getByLabelText('Numero VLAN'), { target: { value: '5000' } });
+    expect(first.getByText(/5000 non è una VLAN/)).toBeInTheDocument();
+    fireEvent.change(first.getByLabelText('Numero VLAN'), { target: { value: 'x1' } });
+    expect(Number.isNaN(port().subinterfaces?.[0].vlan)).toBe(true);
+  });
+
+  it('says what is wrong with an address, and with a network another interface already has', () => {
+    renderEditor(
+      { id: 1, enabled: true, subinterfaces: [{ vlan: 10, ip: '192.168.10.1', subnet: MASK }, { vlan: 20 }] },
+      'Router',
+      [{ id: 2, enabled: true, ip: '192.168.10.9', subnet: MASK }]
+    );
+    // port 2 already holds 192.168.10.0/24
+    expect(row('Porta 1.10').getByText(/192\.168\.10\.0\/24 si sovrappone a porta 2/)).toBeInTheDocument();
+    fireEvent.change(row('Porta 1.20').getByLabelText('Indirizzo IP'), { target: { value: '300.1.1.1' } });
+    expect(row('Porta 1.20').getByText(/non è un indirizzo IPv4 valido/)).toBeInTheDocument();
+  });
+
+  it('a firewall asks for the zone of each sub-interface, a router does not', () => {
+    const { port } = renderEditor({ id: 1, enabled: true, subinterfaces: [{ vlan: 10 }] }, 'Firewall');
+    fireEvent.change(row('Porta 1.10').getByLabelText('Zona di sicurezza'), { target: { value: 'dmz' } });
+    expect(port().subinterfaces?.[0].securityZone).toBe('dmz');
+    fireEvent.change(row('Porta 1.10').getByLabelText('Zona di sicurezza'), { target: { value: '' } });
+    expect(port().subinterfaces?.[0].securityZone).toBeUndefined();
+  });
+
+  it('a router does not offer the zone', () => {
+    renderEditor({ id: 1, enabled: true, subinterfaces: [{ vlan: 10 }] }, 'Router');
+    expect(row('Porta 1.10').queryByLabelText('Zona di sicurezza')).not.toBeInTheDocument();
+  });
+
+  it('switches a DHCP server on a sub-interface on, with the range of its own network', () => {
+    const { port, kept } = renderEditor(
+      { id: 1, enabled: true, subinterfaces: [{ vlan: 10, ip: '192.168.10.1', subnet: MASK }] },
+      'Router'
+    );
+    fireEvent.click(row('Porta 1.10').getByLabelText('Server DHCP attivo'));
+    expect(port().subinterfaces?.[0].dhcpServer).toEqual({ start: '192.168.10.100', end: '192.168.10.199' });
+    // the pool is read against the network of the sub-interface: a range outside it is refused, with its name
+    fireEvent.change(row('Porta 1.10').getByLabelText('Primo indirizzo'), { target: { value: '10.9.9.1' } });
+    fireEvent.change(row('Porta 1.10').getByLabelText('Ultimo indirizzo'), { target: { value: '10.9.9.9' } });
+    expect(row('Porta 1.10').getByText(/fuori dalla rete della porta 1\.10/)).toBeInTheDocument();
+    expect(kept().subinterfaces?.[0].dhcpServer).toBeDefined();
+  });
+
+  it('removes one, and the last one removed leaves the port with none', () => {
+    const { port } = renderEditor(
+      { id: 1, enabled: true, subinterfaces: [{ vlan: 10 }, { vlan: 20 }] },
+      'Router'
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Rimuovi Porta 1.10' }));
+    expect(port().subinterfaces).toEqual([{ vlan: 20 }]);
+    expect(screen.queryByRole('group', { name: 'Porta 1.10' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Rimuovi Porta 1.20' }));
+    expect(port().subinterfaces).toBeUndefined();
+  });
+
+  it('what is typed reads the way the engine reads it: one more interface after the port', () => {
+    const { kept } = renderEditor({ id: 1, enabled: true, ip: '192.168.1.1', subnet: MASK }, 'Router');
+    addSub();
+    fireEvent.change(row('Porta 1.10').getByLabelText('Indirizzo IP'), { target: { value: '192.168.10.1' } });
+    const router: NetworkDevice = {
+      id: 'r',
+      type: 'Router',
+      label: 'R',
+      ip: '',
+      subnet: '',
+      gateway: '',
+      position: { x: 0, y: 0 },
+      ports: [kept()],
+    };
+    expect(listInterfaces(router).map((iface) => iface.key)).toEqual(['port:1', 'port:1.10']);
+  });
+});
+
+describe('PortEditor — native VLAN of a trunk', () => {
+  const NATIVE = 'VLAN nativa';
+
+  it('is asked on a trunk port of a switch, and on nothing else', () => {
+    renderEditor({ id: 24, enabled: true, portType: 'trunk', vlan: [] }, 'Switch');
+    expect(screen.getByLabelText(NATIVE)).toBeInTheDocument();
+  });
+
+  it('is not asked on an access port, or on a router', () => {
+    renderEditor({ id: 1, enabled: true, portType: 'access', vlan: 10 }, 'Switch');
+    expect(screen.queryByLabelText(NATIVE)).not.toBeInTheDocument();
+  });
+
+  it('is kept as a number the engine reads; 1 and nothing are the default and are not kept', () => {
+    const { port } = renderEditor({ id: 24, enabled: true, portType: 'trunk', vlan: [] }, 'Switch');
+    fireEvent.change(screen.getByLabelText(NATIVE), { target: { value: '99' } });
+    expect(port().nativeVlan).toBe(99);
+    expect(portVlanMode(port())).toMatchObject({ kind: 'trunk', native: 99 });
+    fireEvent.change(screen.getByLabelText(NATIVE), { target: { value: '1' } });
+    expect(port().nativeVlan).toBeUndefined();
+    fireEvent.change(screen.getByLabelText(NATIVE), { target: { value: '7' } });
+    fireEvent.change(screen.getByLabelText(NATIVE), { target: { value: '' } });
+    expect(port().nativeVlan).toBeUndefined();
+  });
+
+  it('refuses what is not a VLAN and leaves the port as it was', () => {
+    const { port } = renderEditor(
+      { id: 24, enabled: true, portType: 'trunk', vlan: [], nativeVlan: 99 },
+      'Switch'
+    );
+    expect(screen.getByLabelText(NATIVE)).toHaveValue('99');
+    fireEvent.change(screen.getByLabelText(NATIVE), { target: { value: '5000' } });
+    expect(screen.getByText(/5000 non è una VLAN/)).toBeInTheDocument();
+    expect(port().nativeVlan).toBe(99);
+  });
+
+  it('turning the port into an access port drops its native VLAN', () => {
+    const { port } = renderEditor(
+      { id: 24, enabled: true, portType: 'trunk', vlan: [10, 20], nativeVlan: 99 },
+      'Switch'
+    );
+    fireEvent.change(screen.getByLabelText('Modalità della porta'), { target: { value: 'access' } });
+    expect(port().portType).toBe('access');
+    expect(port().nativeVlan).toBeUndefined();
+  });
+});
+
+describe('PortGrid — a port with sub-interfaces', () => {
+  const grid = (ports: Port[]) => render(<PortGrid ports={ports} selectedPortId={null} onPortSelect={() => {}} />);
+
+  it('is drawn as a trunk, with the letter T and the colour of one, and says how many it has', () => {
+    grid([
+      { id: 1, enabled: true, portType: 'lan', subinterfaces: [{ vlan: 10 }, { vlan: 20 }, { vlan: 30 }] },
+      { id: 2, enabled: true, portType: 'wan' },
+    ]);
+    const [first, second] = screen.getAllByRole('button');
+    expect(first).toHaveClass('port-box-trunk');
+    expect(first).toHaveTextContent('T');
+    expect(first).toHaveAttribute('title', expect.stringContaining('3 sottointerfacce'));
+    expect(second).not.toHaveClass('port-box-trunk');
+    expect(second).toHaveTextContent('W');
+  });
+
+  it('a port with sub-interfaces and no mode still shows the T', () => {
+    grid([{ id: 1, enabled: true, subinterfaces: [{ vlan: 10 }] }]);
+    expect(screen.getByRole('button')).toHaveTextContent('T');
+  });
+
+  it('a disabled one stays grey', () => {
+    grid([{ id: 1, enabled: false, portType: 'lan', subinterfaces: [{ vlan: 10 }] }]);
+    expect(screen.getByRole('button')).toHaveClass('port-box-disabled');
+  });
+});

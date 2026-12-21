@@ -12,7 +12,13 @@
 
 import { getT } from '@/i18n';
 import { isValidIP } from '@/utils/ipHelpers';
-import { isBlankPool, nicPoolProblemText, portPoolProblemText, tidyPool } from '@/utils/dhcpLabels';
+import {
+  isBlankPool,
+  nicPoolProblemText,
+  portPoolProblemText,
+  subPoolProblemText,
+  tidyPool,
+} from '@/utils/dhcpLabels';
 import { dnsServerProblem } from '@/utils/networkConfigValidation';
 import { DEFAULT_MASK, formatNetwork, networkContains, networkOf, numberToIp } from '@/engine/addressing';
 import { isL3Type } from '@/engine/topology';
@@ -173,7 +179,7 @@ export function subinterfaceProblems(
   const pool = sub.dhcpServer;
   if (pool && !isBlankPool(pool)) {
     // The pool is read against the network of the sub-interface, as against that of a port
-    const problem = portPoolProblemText(deviceType, { id: port.id, enabled: true, ...keptAddress(sub) }, pool);
+    const problem = subPoolProblemText(deviceType, port.id, { ...sub, ...keptAddress(sub) }, pool);
     if (problem) problems.pool = problem;
   }
 

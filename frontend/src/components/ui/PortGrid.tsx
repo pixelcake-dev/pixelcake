@@ -1,6 +1,6 @@
 import React from 'react';
 import { Icon } from '@iconify/react';
-import { portVlanText } from '@/utils/portSummary';
+import { portSubinterfacesText, portVlanText } from '@/utils/portSummary';
 import { useVlanNames } from '@/utils/useVlanNames';
 import { useT } from '@/i18n';
 import type { Port } from '@/types/network';
@@ -18,6 +18,8 @@ interface PortGridProps {
  * Displays the ports of a device as a row of boxes that wraps, each with its
  * number, its name and its marks
  * Color coding: green (enabled/access), purple (trunk), gray (disabled)
+ * A router or firewall port with sub-interfaces carries tagged frames, like a
+ * trunk: it is drawn as one (letter T)
  * A link marker in the corner flags ports that have a connection attached
  * Resting the pointer on a port says its name, its VLAN (with the name the
  * project gave it) and what it is linked to
@@ -25,15 +27,16 @@ interface PortGridProps {
 const PortGrid: React.FC<PortGridProps> = ({ ports, selectedPortId, onPortSelect, linkedPorts }) => {
   const t = useT();
   const names = useVlanNames();
+  const isTrunk = (port: Port): boolean => port.portType === 'trunk' || (port.subinterfaces?.length ?? 0) > 0;
   const getPortStatusClass = (port: Port): string => {
     if (!port.enabled) return 'port-box-disabled';
-    if (port.portType === 'trunk') return 'port-box-trunk';
+    if (isTrunk(port)) return 'port-box-trunk';
     return 'port-box-access'; // default: access mode
   };
 
   const getPortStatusColor = (port: Port): string => {
     if (!port.enabled) return 'var(--text-color-light)';
-    if (port.portType === 'trunk') return 'var(--trunk-color)';
+    if (isTrunk(port)) return 'var(--trunk-color)';
     return 'var(--ok-color)';
   };
 
@@ -43,7 +46,7 @@ const PortGrid: React.FC<PortGridProps> = ({ ports, selectedPortId, onPortSelect
         const linkedTo = linkedPorts?.get(port.id);
         const title = t.interfaces.grid.title(
           port.name || t.interfaces.port.defaultName(port.id),
-          portVlanText(port, ports, names),
+          portVlanText(port, ports, names) || portSubinterfacesText(port),
           linkedTo
         );
 
@@ -67,13 +70,13 @@ const PortGrid: React.FC<PortGridProps> = ({ ports, selectedPortId, onPortSelect
             )}
 
             {/* Port Type Badge, and power over the cable next to it */}
-            {port.enabled && (port.portType || port.poe) && (
+            {port.enabled && (port.portType || port.poe || isTrunk(port)) && (
               <div className="port-type-badge">
-                {port.portType === 'trunk' && 'T'}
-                {port.portType === 'access' && 'A'}
-                {port.portType === 'wan' && 'W'}
-                {port.portType === 'lan' && 'L'}
-                {port.portType === 'dmz' && 'D'}
+                {isTrunk(port) && 'T'}
+                {!isTrunk(port) && port.portType === 'access' && 'A'}
+                {!isTrunk(port) && port.portType === 'wan' && 'W'}
+                {!isTrunk(port) && port.portType === 'lan' && 'L'}
+                {!isTrunk(port) && port.portType === 'dmz' && 'D'}
                 {port.poe && (
                   <span className="port-poe-indicator" title={t.interfaces.grid.poe}>
                     <Icon icon="mdi:lightning-bolt" width={10} height={10} />

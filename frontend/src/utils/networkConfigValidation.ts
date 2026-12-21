@@ -52,6 +52,15 @@ export function forwardProblemText(forward: PortForward, ports: Port[]): string 
   const to = forward.to.trim();
   if (!isValidIP(to)) return t.common.validation.notIPv4(forward.to);
   const port = ports.find((candidate) => candidate.id === forward.port);
+  if (forward.vlan !== undefined) {
+    // A forward on a VLAN publishes the address of the sub-interface of that VLAN
+    const name = `${forward.port}.${forward.vlan}`;
+    const sub = port?.subinterfaces?.find((candidate) => candidate.vlan === forward.vlan);
+    if (!sub) return t.nat.problems.noSubinterface(forward.port, forward.vlan);
+    if (!sub.ip || !isValidIP(sub.ip)) return t.nat.problems.portWithoutAddress(name);
+    if (sub.ip === to) return t.nat.problems.ownAddress(to, name);
+    return undefined;
+  }
   if (!port?.ip || !isValidIP(port.ip)) return t.nat.problems.portWithoutAddress(forward.port);
   if (port.ip === to) return t.nat.problems.ownAddress(to, forward.port);
   return undefined;

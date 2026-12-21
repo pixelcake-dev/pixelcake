@@ -16,6 +16,8 @@ export const nat = {
     goToPorts: 'Vai alla scheda «Porte»',
     noneDoesNat: 'Nessuna porta fa NAT. Spunta la porta da cui si esce verso Internet.',
     natOn: (id: number) => `NAT sulla porta ${id}`,
+    /** The tick of a sub-interface: `NAT sulla porta 1.10` */
+    natOnSub: (id: number, vlan: number) => `NAT sulla porta ${id}.${vlan}`,
     /** Drawn with Rich: <port/> is the name of the port, <address/> its address */
     translates: "<port/>: ciò che esce prende l'indirizzo <address/>",
     /** Drawn with Rich, and followed by the button `giveAddress` */
@@ -43,7 +45,7 @@ export const nat = {
     serviceOf: (n: number) => `Servizio dell'inoltro ${n}`,
     portOf: (n: number) => `Porta dell'inoltro ${n}`,
     /** In the list of ports, the port of a forward that has lost its address */
-    portWithoutAddress: (id: number) => `Porta ${id} (senza indirizzo)`,
+    portWithoutAddress: (id: number | string) => `Porta ${id} (senza indirizzo)`,
     insideAddressOf: (n: number) => `Indirizzo interno dell'inoltro ${n}`,
     enabledOf: (n: number) => `Inoltro ${n} attivo`,
     moveUp: 'Sposta in su',
@@ -70,8 +72,12 @@ export const nat = {
 
   /** What is wrong with a forward as typed: under its row, and after «Inoltro 2: » on saving */
   problems: {
-    portWithoutAddress: (id: number) =>
+    portWithoutAddress: (id: number | string) =>
       `la porta ${id} non ha un indirizzo da pubblicare: dagliene uno nella scheda «Porte»`,
-    ownAddress: (address: string, id: number) => `${address} è l'indirizzo della porta ${id} stessa`,
+    /** A forward that names a VLAN of a port which has no sub-interface for it */
+    noSubinterface: (id: number, vlan: number) =>
+      `la porta ${id} non ha la sottointerfaccia ${id}.${vlan}: aggiungila nella scheda «Porte»`,
+    ownAddress: (address: string, id: number | string) =>
+      `${address} è l'indirizzo della porta ${id} stessa`,
   },
 };

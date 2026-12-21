@@ -51,6 +51,9 @@ export const common = {
     port: (id: number) => `Porta ${id}`,
     portNamed: (id: number, name: string) => `Porta ${id} «${name}»`,
     portInSentence: (id: number) => `porta ${id}`,
+    /** A sub-interface of a router or firewall port: VLAN 10 on port 1 is `Porta 1.10` */
+    sub: (id: number, vlan: number) => `Porta ${id}.${vlan}`,
+    subInSentence: (id: number, vlan: number) => `porta ${id}.${vlan}`,
     card: (name: string) => `Scheda ${name}`,
     cardInSentence: (name: string) => `scheda ${name}`,
   },

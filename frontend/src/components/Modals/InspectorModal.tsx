@@ -202,7 +202,21 @@ const InspectorModal = () => {
   /** The DHCP pool of an interface, set from the «DHCP» tab (undefined: none) */
   const handlePoolChange = (iface: DeviceInterface, pool: DhcpPool | undefined) => {
     if (iface.kind === 'port') changePort(iface.port.id, { dhcpServer: pool });
-    else if (iface.kind === 'nic') changeNic(iface.nic.id, { dhcpServer: pool });
+    else if (iface.kind === 'sub') {
+      // (a sub-interface keeps its pool on itself, inside its port)
+      setPorts((prev) =>
+        prev.map((port) =>
+          port.id === iface.port.id
+            ? {
+                ...port,
+                subinterfaces: port.subinterfaces?.map((sub) =>
+                  sub.vlan === iface.vlan ? { ...sub, dhcpServer: pool } : sub
+                ),
+              }
+            : port
+        )
+      );
+    } else if (iface.kind === 'nic') changeNic(iface.nic.id, { dhcpServer: pool });
   };
 
   const handleAddNic = () => {
@@ -771,6 +785,9 @@ const InspectorModal = () => {
                   onChange={(patch) => changePort(selectedPort.id, patch)}
                   connectedTo={linkedPorts.get(selectedPort.id)}
                   poolStatus={poolStatus(`port:${selectedPort.id}`)}
+                  ports={ports}
+                  nics={nics}
+                  poolStatusOf={poolStatus}
                 />
               </div>
             ) : (
@@ -873,13 +890,13 @@ const InspectorModal = () => {
           deviceId={liveDevice.id}
           dhcp={dhcp}
           setIn={supportsPorts ? 'ports' : 'cards'}
-          interfaces={listInterfaces({ ...liveDevice, ports, nics }).filter(
-            (iface) => iface.kind === (supportsPorts ? 'port' : 'nic')
+          interfaces={listInterfaces({ ...liveDevice, ports, nics }).filter((iface) =>
+            supportsPorts ? iface.kind !== 'nic' : iface.kind === 'nic'
           )}
           onPoolChange={handlePoolChange}
           onOpenInterface={(iface) =>
             supportsPorts
-              ? openPort(iface?.kind === 'port' ? iface.port.id : undefined)
+              ? openPort(iface && iface.kind !== 'nic' ? iface.port.id : undefined)
               : openNic(iface?.kind === 'nic' ? iface.nic.id : undefined)
           }
         />

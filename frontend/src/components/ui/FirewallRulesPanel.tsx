@@ -63,7 +63,10 @@ const FirewallRulesPanel: React.FC<FirewallRulesPanelProps> = ({
   };
 
   // A rule that names a zone no port is in can never match: worth saying
-  const zonesInUse = new Set(ports.map((port) => port.securityZone));
+  // (the zone of a sub-interface counts as that of an interface of the firewall)
+  const zonesInUse = new Set(
+    ports.flatMap((port) => [port.securityZone, ...(port.subinterfaces ?? []).map((sub) => sub.securityZone)])
+  );
   const unusedZones = ZONES.filter(
     (zone) =>
       !zonesInUse.has(zone) &&

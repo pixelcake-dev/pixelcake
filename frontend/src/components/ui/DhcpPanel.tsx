@@ -21,7 +21,7 @@ interface DhcpPanelProps {
   dhcp: DhcpResolution;
   /** Where an interface is set: the tab of the ports, or the one of the network cards on a server */
   setIn: 'ports' | 'cards';
-  /** The interfaces a pool can be on, as in the form: the ports of a router or firewall, the cards of a server */
+  /** The interfaces a pool can be on, as in the form: the ports of a router or firewall and their sub-interfaces, the cards of a server */
   interfaces: DeviceInterface[];
   /** A pool switched on or changed on an interface, or (undefined) switched off */
   onPoolChange: (iface: DeviceInterface, pool: DhcpPool | undefined) => void;
@@ -31,6 +31,7 @@ interface DhcpPanelProps {
 
 /** `Port 2 “Wi-Fi”` / `eth0` */
 function interfaceName(t: Dictionary, iface: DeviceInterface): string {
+  if (iface.kind === 'sub') return t.common.interfaces.sub(iface.port.id, iface.vlan);
   if (iface.kind !== 'port') return iface.label;
   const { id, name } = iface.port;
   return name ? t.common.interfaces.portNamed(id, name) : t.common.interfaces.port(id);
@@ -38,6 +39,7 @@ function interfaceName(t: Dictionary, iface: DeviceInterface): string {
 
 /** `port 2` / `card eth0`: what tells the fields of one interface from those of another */
 function told(t: Dictionary, iface: DeviceInterface): string {
+  if (iface.kind === 'sub') return t.common.interfaces.subInSentence(iface.port.id, iface.vlan);
   return iface.kind === 'port'
     ? t.common.interfaces.portInSentence(iface.port.id)
     : t.common.interfaces.cardInSentence(iface.label);
@@ -199,7 +201,7 @@ const DhcpPanel: React.FC<DhcpPanelProps> = ({
                           label={words.ranges.gateway}
                           name={words.ranges.fieldOf(words.ranges.gateway, of)}
                           value={pool.gateway ?? ''}
-                          placeholder={iface.kind === 'port' && addressed ? iface.ip : words.ranges.none}
+                          placeholder={iface.kind !== 'nic' && addressed ? iface.ip : words.ranges.none}
                           onChange={(gateway) => change({ gateway })}
                         />
                         <PoolField

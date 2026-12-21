@@ -76,6 +76,9 @@ export const interfaces = {
       /** Several VLANs as typed, each with the name the project gave it: `VLAN 10 «Uffici», 20` */
       typedList: (vlans: readonly string[]) => `VLAN ${vlans.join(', ')}`,
     },
+    nativeVlan: 'VLAN nativa',
+    nativeVlanHint:
+      "La VLAN i cui frame attraversano il trunk senza etichetta. Vuoto: VLAN 1. Lo switch dall'altra parte del cavo deve usare la stessa, altrimenti i suoi frame cambiano VLAN.",
     poe: 'PoE attivo (Power over Ethernet)',
 
     /** A router, a firewall: the address of the port, what leaves by it */
@@ -96,6 +99,31 @@ export const interfaces = {
     ips: 'IPS/IDS attivo (Intrusion Prevention/Detection)',
     ipsHint: 'Resta come documentazione: il motore non lo simula.',
     notesPlaceholder: 'es. Uplink a core switch, Server VLAN 10…',
+  },
+
+  /** The sub-interfaces of a router or firewall port (a router on a stick), in the window of the port */
+  sub: {
+    title: 'Sottointerfacce',
+    intro:
+      'Una per ogni VLAN servita dalla porta, per un router che raggiunge più VLAN con un solo cavo (router on a stick). ' +
+      "I frame con l'etichetta di una VLAN arrivano alla sua sottointerfaccia; quelli senza etichetta appartengono all'indirizzo della porta stessa. " +
+      "Lo switch dall'altra parte ha bisogno di un trunk che trasporti queste VLAN.",
+    none: 'Nessuna sottointerfaccia: la porta serve solo la propria rete.',
+    add: 'Aggiungi una sottointerfaccia',
+    /** What a sub-interface is called: `Porta 1.10` */
+    heading: (id: number, vlan: string) => (vlan ? `Porta ${id}.${vlan}` : `Porta ${id}, nuova sottointerfaccia`),
+    remove: (name: string) => `Rimuovi ${name}`,
+    vlan: 'Numero VLAN',
+    vlanHint: 'Un numero da 1 a 4094, lo stesso del trunk dello switch.',
+    enabled: 'Sottointerfaccia attiva',
+    notesPlaceholder: 'es. Uffici, VLAN 10…',
+    /** Under the gateway that the DHCP server of the sub-interface hands out */
+    dhcpGatewayHint: "Vuoto: l'indirizzo di questa sottointerfaccia.",
+    natWithoutAddress: 'La sottointerfaccia non ha un indirizzo: finché non ne ha uno il NAT non traduce nulla.',
+    portDisabled: 'La porta è disabilitata: lo sono anche le sue sottointerfacce.',
+    /** Under the address of a port that has sub-interfaces */
+    untaggedHint:
+      'La porta ha delle sottointerfacce: questo indirizzo vale per il traffico senza etichetta. Lascialo vuoto se il cavo porta solo frame con etichetta.',
   },
 
   /** The grid of the ports */
@@ -125,6 +153,8 @@ export const interfaces = {
     },
     /** The sub-interfaces of a router or firewall port, in a few words: `3 sottointerfacce` */
     subinterfaces: (count: number) => (count === 1 ? '1 sottointerfaccia' : `${amount(count)} sottointerfacce`),
+    /** In the column of the cable, on the line of a sub-interface: it uses the cable of its port */
+    viaPort: (id: number) => `con etichetta, sul cavo della porta ${id}`,
     columns: {
       port: 'Porta',
       address: 'Indirizzo',
