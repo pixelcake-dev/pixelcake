@@ -148,6 +148,17 @@ const allNodesMeasured = (state: ReactFlowState): boolean => {
   return true;
 };
 
+/**
+ * The device as it is saved now. A drawing hands back the device it was
+ * last drawn with, and it is drawn again only when what it shows changes
+ * (NetworkDevice): a change to the rest, its ports set from the terminal
+ * say, is not in what it hands back, and a window opened on that would show
+ * the old ports and put them back when saved. What it hands back also
+ * carries what only the drawing needs (the address shown, the handlers).
+ */
+const savedDevice = (device: NetworkDeviceType): NetworkDeviceType =>
+  useNetworkStore.getState().devices.find((saved) => saved.id === device.id) ?? device;
+
 const NetworkCanvas = () => {
   const t = useT();
   const devices = useNetworkStore((state) => state.devices);
@@ -209,7 +220,7 @@ const NetworkCanvas = () => {
         presentation.openMenu({ kind: 'device', id: device.id, x: e.clientX, y: e.clientY });
         return;
       }
-      setContextMenuDevice(device, e.clientX, e.clientY);
+      setContextMenuDevice(savedDevice(device), e.clientX, e.clientY);
     },
     [setContextMenuDevice]
   );
@@ -218,7 +229,7 @@ const NetworkCanvas = () => {
   const handleDeviceDoubleClick = useCallback(
     (device: NetworkDeviceType) => {
       if (usePresentationStore.getState().active) return;
-      setInspectorDevice(device);
+      setInspectorDevice(savedDevice(device));
       openModal('inspector');
     },
     [setInspectorDevice, openModal]

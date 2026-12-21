@@ -26,6 +26,7 @@ ICMP errors and a real traceroute: a router that cannot deliver a packet tells t
 - A card whose request for an address a broadcast storm or spanning tree keeps from the DHCP server says so in its window, with the storm or the blocked port, instead of saying that no DHCP server answers on its network.
 - A port forward to a private address that two sites both use sends the packet to the device of its own site, not to the first one drawn.
 - A device of a type of your own whose name makes it route (a type called “Edge Router”, say) shows the address of its ports in its window, as the engine already used it; in the same way a “Core Switch” shows the VLAN of its ports and an “Edge Firewall” the security zone.
+- The window of a device, opened from its menu or with a double click, shows what the terminal changed in it (its ports, a sub-interface, a native VLAN, its routes or rules). It could show them as they were before the change, and «Salva» (“Save”) put the old ones back.
 - In the terminal, `interface <n> ip`, `ip none`, `set ip of` and `set subnet of` refuse an address that would leave the DHCP pool of the interface outside its network, and say how to go on; an address that puts a port on the network of a sub-interface of the same device is refused.
 
 ### Not simulated
