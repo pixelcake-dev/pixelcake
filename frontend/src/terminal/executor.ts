@@ -2016,7 +2016,8 @@ function runSubinterface(
           muted(`${name} is already ${setting.up ? 'up' : 'down'}${setting.up && !port.enabled ? `, but port ${port.id} is down` : ''}`),
         ];
       }
-      saveSub(draft, iface, (sub) => ({ ...sub, enabled: setting.up }));
+      // (as the window keeps it: up is the state it has when nothing is written)
+      saveSub(draft, iface, (sub) => (setting.up ? without(sub, 'enabled') : { ...sub, enabled: false }));
       return [
         ok(`${name} is now ${setting.up ? 'up' : 'down'}`),
         ...(setting.up && !port.enabled ? [muted(`  port ${port.id} on ${device.label} is down: it answers nobody until it is up`)] : []),

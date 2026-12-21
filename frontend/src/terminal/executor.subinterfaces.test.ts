@@ -144,6 +144,21 @@ describe('interface <port>.<vlan> …', () => {
     expect(say('interface 1.10 up on R-1')).toEqual(['port 1.10 on R-1 is already up, but port 1 is down']);
   });
 
+  it('keeps its state as the window keeps it: down is written, up is not', () => {
+    const sub = (vlan: number) => subs('R-1')!.find((s) => s.vlan === vlan);
+    say('interface 1.10 down on R-1');
+    expect(sub(10)!.enabled).toBe(false);
+    say('interface 1.10 up on R-1');
+    expect(sub(10)).not.toHaveProperty('enabled');
+    // made by its first setting, or by add interface
+    say('interface 1.40 up on R-1');
+    expect(sub(40)).toEqual({ vlan: 40 });
+    say('interface 1.50 down on R-1');
+    expect(sub(50)).toEqual({ vlan: 50, enabled: false });
+    say('add interface 1.60 on R-1');
+    expect(sub(60)).toEqual({ vlan: 60 });
+  });
+
   it('takes a NAT, and a DHCP pool, from its own network', () => {
     expect(say('interface 1.20 nat on R-1')).toEqual([
       'port 1.20 on R-1 now does NAT: what leaves by it takes the address 192.168.20.1',
