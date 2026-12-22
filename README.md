@@ -17,7 +17,7 @@ PixelCake is a browser-based designer for small networks. You draw the network, 
 
 ![The sample network of a small company, its groups of devices in areas (Internet, Edge, Core, Offices, Servers), with the terminal: a ping from PC-Sales to Web-ERP that works; the gateway of PC-Sales set to a wrong address; the same ping stopped at PC-Sales, with the reason; then the addresses of PC-Sales](docs/screenshot.png)
 
-**Status:** version 0.9.5, a beta. It is good for exploring and explaining a small network. Do not use its answers to validate a real one: the [limits](#what-it-does-not-do) are listed below.
+**Status:** version 0.9.6, a beta. It is good for exploring and explaining a small network. Do not use its answers to validate a real one: the [limits](#what-it-does-not-do) are listed below.
 
 **Documentation:** [app.pixelcake.dev/docs](https://app.pixelcake.dev/docs/), in Italian [app.pixelcake.dev/docs/it](https://app.pixelcake.dev/docs/it/): how to draw a network, configure it and ask it questions, and every command of the terminal, with examples.
 
@@ -194,7 +194,7 @@ The app's icons are bundled with it: nothing is fetched from the Iconify API.
 
 ```bash
 cd frontend
-pnpm test:run      # about 4,700 tests: engine, terminal, project files, import/export, images, screens, the two languages, the documentation
+pnpm test:run      # about 5,070 tests: engine, terminal, project files, import/export, images, screens, the two languages, the documentation
 pnpm type-check
 pnpm lint
 pnpm build         # the app, then its documentation into dist/docs
@@ -227,7 +227,7 @@ Today the first two exist in a basic form and the third is only a sketch. The st
 
 ## What is next
 
-1. In the engine: router sub-interfaces (a router on a stick), and ICMP messages with a real traceroute.
+1. Importing Docker: a Docker Compose file (YAML) and what `docker inspect` prints (JSON) drawn on the board as the host, its networks and its containers, so that the engine can say which container reaches which.
 
 ## Contributing
 

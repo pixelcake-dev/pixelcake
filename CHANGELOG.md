@@ -5,7 +5,7 @@ All notable changes to PixelCake project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.9.6] - 2026-12-22
 
 ICMP errors and a real traceroute: a router that cannot deliver a packet tells the sender, and a failed ping says what the sender would see; routers on a stick, with sub-interfaces, and a native VLAN on trunks; four explanations that were wrong in rare cases.
 
